@@ -362,8 +362,10 @@ describe("Config", () => {
     expect(Config.discordBotService).toBeInstanceOf(DiscordBotService);
     expect(DiscordBotService).toHaveBeenCalledTimes(1);
     const callArgs = vi.mocked(DiscordBotService).mock.calls[0];
-    expect(callArgs).toHaveLength(4);
+    expect(callArgs).toHaveLength(6);
     expect(callArgs?.[0]).toBe(mockGuildStorage);
     expect(callArgs?.[1]).toBe(mockQuizManagerFactory);
+    expect(callArgs?.[4]).toBe(Config.guildQuizConfigStorage);
+    expect(callArgs?.[5]).toBe(Config.quizMasterAccess);
   });
 });

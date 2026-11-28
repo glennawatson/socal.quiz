@@ -10,9 +10,10 @@ import {
   getRoleOptionValue,
 } from "../../src/util/interactionHelpers.js";
 
-const interaction = (options: unknown[] = [], guildId: string | undefined = "guild") =>
+/** Builds a slash command interaction; pass `null` for an interaction outside a guild. */
+const interaction = (options: unknown[] = [], guildId: string | null = "guild") =>
   ({
-    guild_id: guildId,
+    guild_id: guildId ?? undefined,
     channel: { id: "channel" },
     data: { name: "command", options },
   }) as never;
@@ -22,7 +23,7 @@ describe("SkipRoundCommand", () => {
   let command: SkipRoundCommand;
 
   beforeEach(() => {
-    quizManager = { skipRound: vi.fn().mockResolvedValue(undefined) };
+    quizManager = { skipRound: vi.fn().mockResolvedValue(null) };
     command = new SkipRoundCommand({ getQuizManager: vi.fn().mockResolvedValue(quizManager) } as never);
   });
 
@@ -38,7 +39,7 @@ describe("SkipRoundCommand", () => {
   });
 
   it("needs a guild", async () => {
-    expect(await command.execute(interaction([], undefined))).toEqual(generateOptionMissingErrorResponse("guild id"));
+    expect(await command.execute(interaction([], null))).toEqual(generateOptionMissingErrorResponse("guild id"));
   });
 
   it("reports errors", async () => {
@@ -55,7 +56,7 @@ describe("SetQuizMasterRoleCommand", () => {
   beforeEach(() => {
     configStorage = {
       getConfig: vi.fn().mockResolvedValue({ guildId: "guild", scope: "default", summaryDurationMs: 2000 }),
-      upsertConfig: vi.fn().mockResolvedValue(undefined),
+      upsertConfig: vi.fn().mockResolvedValue(null),
     };
     command = new SetQuizMasterRoleCommand(configStorage as never);
   });
@@ -84,7 +85,7 @@ describe("SetQuizMasterRoleCommand", () => {
   });
 
   it("needs a guild and a role", async () => {
-    expect(await command.execute(interaction([roleOption], undefined))).toEqual(
+    expect(await command.execute(interaction([roleOption], null))).toEqual(
       generateOptionMissingErrorResponse("guild id"),
     );
     expect(await command.execute(interaction([]))).toEqual(generateOptionMissingErrorResponse("role"));
