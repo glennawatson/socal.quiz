@@ -146,7 +146,7 @@ export async function getGuildRolesHandler(
       roles: roles
         .filter((role) => role.id !== guildId && !role.managed)
         .toSorted((a, b) => b.position - a.position)
-        .map((role) => ({ id: role.id, name: role.name, color: role.color })),
+        .map((role) => ({ id: role.id, name: role.name, color: role.colors.primary_color })),
     };
 
     return {

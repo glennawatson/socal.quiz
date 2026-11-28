@@ -305,10 +305,10 @@ describe("guildConfigHttpTriggers", () => {
       isErrorResponseMock.mockReturnValue(false);
       (Config as any).rest = {
         get: vi.fn().mockResolvedValue([
-          { id: "guild-1", name: "@everyone", color: 0, position: 0, managed: false },
-          { id: "bot", name: "Quiz Bot", color: 0, position: 5, managed: true },
-          { id: "low", name: "Players", color: 1, position: 1, managed: false },
-          { id: "high", name: "Quiz Master", color: 2, position: 3, managed: false },
+          { id: "guild-1", name: "@everyone", colors: { primary_color: 0 }, position: 0, managed: false },
+          { id: "bot", name: "Quiz Bot", colors: { primary_color: 0 }, position: 5, managed: true },
+          { id: "low", name: "Players", colors: { primary_color: 1 }, position: 1, managed: false },
+          { id: "high", name: "Quiz Master", colors: { primary_color: 2 }, position: 3, managed: false },
         ]),
       };
 
