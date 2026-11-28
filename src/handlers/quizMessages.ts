@@ -36,6 +36,53 @@ const MaxButtonLabel = 80;
 /** Discord allows five buttons in a row and five rows in a message. */
 const ButtonsPerRow = 5;
 
+/** Discord rejects an embed description longer than this. */
+export const MaxEmbedDescription = 4096;
+
+/** Discord rejects a Components V2 message whose text displays add up to more than this. */
+export const MaxV2Text = 4000;
+
+/** Discord rejects message content longer than this. */
+export const MaxContent = 2000;
+
+/** How much of a player's typed answer the private reveal quotes. */
+const MaxQuotedAnswer = 200;
+
+/**
+ * Cuts text to a length Discord accepts, ending with an ellipsis when it was cut.
+ *
+ * @param value - The text.
+ * @param max - The most characters allowed.
+ * @returns The text, cut if needed.
+ */
+export function limitText(value: string, max: number): string {
+  return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
+}
+
+/**
+ * Joins as many whole lines as fit in a length, ending with a note that counts the lines that did not fit.
+ *
+ * @param lines - The lines, in order of importance.
+ * @param max - The most characters allowed.
+ * @param more - Builds the note from the number of lines that did not fit.
+ * @returns The joined lines.
+ */
+export function fitLines(lines: readonly string[], max: number, more: (hidden: number) => string): string {
+  const kept: string[] = [];
+  let length = 0;
+  for (const [index, line] of lines.entries()) {
+    const remaining = lines.length - index - 1;
+    // Keep room for the note in case the lines after this one do not fit.
+    const reserve = remaining > 0 ? more(remaining).length + 1 : 0;
+    if (length + line.length + 1 + reserve > max) {
+      return [...kept, more(lines.length - index)].join("\n");
+    }
+    kept.push(line);
+    length += line.length + 1;
+  }
+  return kept.join("\n");
+}
+
 /** What the question message shows. */
 export type QuestionPhase = "open" | "paused" | "closed";
 
@@ -72,7 +119,8 @@ function containerMessage(
   return {
     flags: MessageFlags.IsComponentsV2,
     components: [container],
-    allowed_mentions: { users: mentionedUserIds },
+    // Discord accepts at most 100 user IDs here.
+    allowed_mentions: { users: mentionedUserIds.slice(0, 100) },
   };
 }
 
@@ -383,11 +431,6 @@ export function buildQuestionMessage(
         : type === QuestionType.Order
           ? t(locale, "typeOrder")
           : t(locale, "pickAnswer");
-  lines.push("", `-# ${instructions}`);
-  if (quiz.rules.confidence && phase === "open") {
-    lines.push(`-# ${t(locale, "wagerExplained")}`);
-  }
-
   const answered = t(locale, "answeredCount", { count: quiz.answers.length });
   const status =
     phase === "closed"
@@ -395,7 +438,14 @@ export function buildQuestionMessage(
       : phase === "paused"
         ? `⏸️ ${t(locale, "paused")} · ${answered}`
         : `⏱️ ${t(locale, "endsIn", { time: `<t:${Math.ceil((quiz.questionEndsAt ?? 0) / 1000)}:R>` })} · ${answered}`;
-  lines.push("", status);
+  // The question and answers come first; the instructions and countdown come after them and must always show.
+  const footer = ["", `-# ${instructions}`];
+  if (quiz.rules.confidence && phase === "open") {
+    footer.push(`-# ${t(locale, "wagerExplained")}`);
+  }
+  footer.push("", status);
+  const footerText = footer.join("\n");
+  const description = limitText(lines.join("\n"), MaxEmbedDescription - footerText.length - 1) + "\n" + footerText;
 
   const title = quiz.onlyUserIds
     ? t(locale, "tieBreakTitle")
@@ -404,7 +454,7 @@ export function buildQuestionMessage(
       : `${t(locale, "quizQuestion")} ${questionNumber}`;
   const embed: APIEmbed = {
     title,
-    description: lines.join("\n"),
+    description,
     color: phase === "closed" ? Colour.Closed : Colour.Question,
   };
   if (imageUrl) {
@@ -473,12 +523,14 @@ export function playerAnswerText(quiz: QuizState, question: Question, answer: Re
  */
 export function buildRevealText(quiz: QuizState, question: Question, answer: RecordedAnswer): string {
   const earned = quiz.lastPoints[answer.userId] ?? 0;
-  const theirs = playerAnswerText(quiz, question, answer);
+  // A typed answer can be long; quote enough of it to recognise.
+  const theirs = limitText(playerAnswerText(quiz, question, answer), MaxQuotedAnswer);
   if (quiz.correctUsersForQuestion.includes(answer.userId)) {
     return t(quiz.locale, "youRight", { answer: theirs, points: points(quiz.locale, earned) });
   }
   const penalty = earned < 0 ? t(quiz.locale, "wagerLost", { points: points(quiz.locale, -earned) }) : "";
-  return t(quiz.locale, "youWrong", { answer: theirs, correct: correctAnswerText(quiz, question), penalty });
+  const text = t(quiz.locale, "youWrong", { answer: theirs, correct: correctAnswerText(quiz, question), penalty });
+  return limitText(text, MaxContent);
 }
 
 /**
@@ -513,7 +565,7 @@ export function buildSummaryMessage(
 
   const embed: APIEmbed = {
     title: t(locale, "summaryTitle", { number: questionNumber }),
-    description: lines.join("\n"),
+    description: limitText(lines.join("\n"), MaxEmbedDescription),
     color: Colour.Results,
   };
   if (explanationImageUrl) {

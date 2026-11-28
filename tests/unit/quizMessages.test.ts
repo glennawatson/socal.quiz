@@ -10,7 +10,11 @@ import {
   buildSummaryMessage,
   buildTieBreakMessage,
   correctAnswerText,
+  fitLines,
   formatLeaderboard,
+  limitText,
+  MaxContent,
+  MaxEmbedDescription,
   teamScores,
 } from "../../src/handlers/quizMessages.ts";
 import type { QuizRound } from "../../src/handlers/quizState.interfaces.ts";
@@ -199,6 +203,43 @@ describe("quizMessages", () => {
     it("labels the tie-breaker", () => {
       const body = buildQuestionMessage(makeQuizState({ onlyUserIds: ["a"] }), choice, 1, "open", undefined);
       expect(body.embeds![0]!.title).toBe("⚔️ Tie-breaker!");
+    });
+  });
+
+  describe("Discord length limits", () => {
+    it("cuts text with an ellipsis only when it is too long", () => {
+      expect(limitText("short", 10)).toBe("short");
+      expect(limitText("abcdefghij", 5)).toBe("abcd…");
+    });
+
+    it("keeps whole lines that fit and counts the rest", () => {
+      const lines = ["aaaa", "bbbb", "cccc", "dddd"];
+      expect(fitLines(lines, 100, (n) => `+${n}`)).toBe("aaaa\nbbbb\ncccc\ndddd");
+      // "bbbb" would fit on its own, but not with room kept for the note about the two lines after it.
+      expect(fitLines(lines, 12, (n) => `+${n}`)).toBe("aaaa\n+3");
+      expect(fitLines(lines, 14, (n) => `+${n}`)).toBe("aaaa\nbbbb\n+2");
+    });
+
+    it("keeps a very long question within the embed limit and still shows the countdown", () => {
+      const long: Question = { ...choice, question: "x".repeat(10_000) };
+      const description = buildQuestionMessage(makeQuizState({ questionEndsAt: 1_000 }), long, 1, "open", undefined).embeds[0]!
+        .description!;
+      expect(description.length).toBeLessThanOrEqual(MaxEmbedDescription);
+      expect(description).toContain("<t:1:R>");
+    });
+
+    it("keeps a long explanation and a long typed answer within their limits", () => {
+      const explained = { ...choice, explanation: "y".repeat(10_000) };
+      expect(buildSummaryMessage(makeQuizState(), explained, 1, undefined).embeds![0]!.description!.length).toBeLessThanOrEqual(
+        MaxEmbedDescription,
+      );
+      const reveal = buildRevealText(makeQuizState(), { ...choice, type: "typed" }, { userId: "u", text: "z".repeat(4000), elapsedMs: 0 });
+      expect(reveal.length).toBeLessThanOrEqual(MaxContent);
+    });
+
+    it("never asks Discord to allow more than 100 mentions", () => {
+      const tied = Array.from({ length: 150 }, (_, i) => `u${i}`);
+      expect(buildTieBreakMessage(makeQuizState({ onlyUserIds: tied })).allowed_mentions?.users).toHaveLength(100);
     });
   });
 

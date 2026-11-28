@@ -7,6 +7,7 @@ import { type Achievement, newAchievements } from "./achievements.ts";
 import type { QuizState } from "./quizState.interfaces.ts";
 import { rankScores } from "./scoreboard.ts";
 import { t } from "./i18n.ts";
+import { fitLines, MaxV2Text } from "./quizMessages.ts";
 
 /** The rank given to players who scored nothing. */
 const Unplaced = Number.MAX_SAFE_INTEGER;
@@ -84,6 +85,9 @@ export async function recordGame(quiz: QuizState): Promise<void> {
 
   if (earned.length > 0) {
     const lines = earned.map(({ userId, achievement }) => `${achievement.emoji} <@${userId}> — **${achievement.name}**: ${achievement.description}`);
+    const title = `## ${t(quiz.locale, "achievementsTitle")}`;
+    // A big game can earn more achievements than one Components V2 message can hold.
+    const body = fitLines(lines, MaxV2Text - title.length, (count) => t(quiz.locale, "andMore", { count }));
     await Config.rest.post(Routes.channelMessages(quiz.channelId), {
       body: {
         flags: MessageFlags.IsComponentsV2,
@@ -92,12 +96,13 @@ export async function recordGame(quiz: QuizState): Promise<void> {
             type: ComponentType.Container,
             accent_color: 0xf5b83d,
             components: [
-              { type: ComponentType.TextDisplay, content: `## ${t(quiz.locale, "achievementsTitle")}` },
-              { type: ComponentType.TextDisplay, content: lines.slice(0, 30).join("\n") },
+              { type: ComponentType.TextDisplay, content: title },
+              { type: ComponentType.TextDisplay, content: body },
             ],
           },
         ],
-        allowed_mentions: { users: [...new Set(earned.map((e) => e.userId))] },
+        // Discord accepts at most 100 user IDs here.
+        allowed_mentions: { users: [...new Set(earned.map((e) => e.userId))].slice(0, 100) },
       },
     });
   }
