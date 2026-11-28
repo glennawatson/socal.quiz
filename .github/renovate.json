@@ -33,11 +33,17 @@
       "automerge": false
     },
     {
-      "description": "The Azure Functions app runs Node 22 (main.bicep), so the backend's Node types stay on 22.x.",
+      "description": "The Azure Functions app runs Node 24 (main.bicep), so the backend's Node types stay on 24.x.",
       "matchManagers": ["npm"],
       "matchFileNames": ["package.json"],
       "matchPackageNames": ["@types/node"],
-      "allowedVersions": "22.x"
+      "allowedVersions": "24.x"
+    },
+    {
+      "description": "CI reads the Node version from .nvmrc and Azure Functions runs Node 24 (main.bicep); move them together by hand.",
+      "matchManagers": ["nvm"],
+      "matchPackageNames": ["node"],
+      "allowedVersions": "24"
     },
     {
       "description": "The undici override pins the patched 6.x line that @discordjs/rest is built against.",
