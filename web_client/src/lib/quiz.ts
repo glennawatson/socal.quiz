@@ -103,7 +103,10 @@ export function questionIssues(question: DraftQuestion): string[] {
   if (question.question.trim() === "") {
     issues.push("Write the question.");
   }
-  const filled = question.answers.filter((a) => a.answer.trim() !== "" || a.imageUrl || a.imagePartitionKey);
+  // A picture-only answer counts as filled in.
+  const filled = question.answers.filter(
+    (a) => a.answer.trim() !== "" || a.imageUrl !== undefined || a.imagePartitionKey !== undefined,
+  );
   if (filled.length < MinAnswers) {
     issues.push(`Give at least ${MinAnswers} answers.`);
   }
