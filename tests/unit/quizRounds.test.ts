@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildRounds, parseQuestionSelection, prepareAnswers, shuffle } from "../../src/handlers/quizRounds.js";
-import type { Question } from "../../src/question.interfaces.js";
+import { buildRounds, parseQuestionSelection, prepareAnswers, shuffle } from "../../src/handlers/quizRounds.ts";
+import type { Question } from "../../src/question.interfaces.ts";
 
 const question = (id: string, extra: Partial<Question> = {}): Question => ({
   questionId: id,

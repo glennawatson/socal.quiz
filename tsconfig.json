@@ -2,7 +2,8 @@
   "compilerOptions": {
     // Environment Settings
     "module": "NodeNext",
-    "target": "ESNext",
+    // Node.js 24 runs all of ES2025. ESNext would also type-check APIs it lacks, such as Temporal and Map.getOrInsertComputed.
+    "target": "ES2025",
     "moduleResolution": "NodeNext",
     "moduleDetection": "force",
     // TypeScript 6 and later load no @types packages unless listed.
@@ -20,6 +21,8 @@
     "removeComments": true,
 
     // Module Interop
+    // Imports name the .ts files, so Node.js can run the source directly; tsc rewrites them to .js on emit.
+    "rewriteRelativeImportExtensions": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "noUncheckedSideEffectImports": true,

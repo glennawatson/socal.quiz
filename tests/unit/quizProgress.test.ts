@@ -8,9 +8,9 @@ import {
   recordAnswer,
   startQuestion,
   tiedLeaders,
-} from "../../src/handlers/quizProgress.js";
-import type { Question } from "../../src/question.interfaces.js";
-import { makeQuizState } from "../helpers/quizStateFactory.js";
+} from "../../src/handlers/quizProgress.ts";
+import type { Question } from "../../src/question.interfaces.ts";
+import { makeQuizState } from "../helpers/quizStateFactory.ts";
 
 const question: Question = {
   questionId: "q1",

@@ -1,4 +1,4 @@
-import type { IDiscordCommand } from "./discordCommand.interfaces.js";
+import type { IDiscordCommand } from "./discordCommand.interfaces.ts";
 import { SlashCommandBuilder, type SlashCommandOptionsOnlyBuilder } from "@discordjs/builders";
 import {
   type APIChatInputApplicationCommandInteraction,
@@ -10,8 +10,8 @@ import {
   generateErrorResponse,
   generateOptionMissingErrorResponse,
   getRoleOptionValue,
-} from "../../util/interactionHelpers.js";
-import { DefaultConfigScope, type GuildQuizConfigStorage } from "../../util/guildQuizConfigStorage.js";
+} from "../../util/interactionHelpers.ts";
+import { DefaultConfigScope, type GuildQuizConfigStorage } from "../../util/guildQuizConfigStorage.ts";
 
 /**
  * Handles the /set_quizmaster_role slash command, which picks the Discord role whose members

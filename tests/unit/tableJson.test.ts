@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromJsonProperties, toJsonProperties } from "../../src/util/tableJson.js";
+import { fromJsonProperties, toJsonProperties } from "../../src/util/tableJson.ts";
 
 describe("tableJson", () => {
   it("stores nothing for undefined", () => {

@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QuizImageStorage } from "../../src/util/quizImageStorage.js";
+import { QuizImageStorage } from "../../src/util/quizImageStorage.ts";
 import { fileTypeFromBuffer } from "file-type";
 import {
   BlobServiceClient,
   generateBlobSASQueryParameters,
   SASQueryParameters,
 } from "@azure/storage-blob";
-import { ImageType } from "../../src/util/IQuestionStorage.interfaces.js";
+import { ImageType } from "../../src/util/IQuestionStorage.interfaces.ts";
 
 vi.mock("@azure/storage-blob", () => ({
   BlobServiceClient: {

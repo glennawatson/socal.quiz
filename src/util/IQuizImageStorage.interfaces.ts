@@ -1,4 +1,4 @@
-import { ImageType } from "./IQuestionStorage.interfaces.js";
+import { ImageType } from "./IQuestionStorage.interfaces.ts";
 
 /**
  * Interface for managing quiz images in a storage system.

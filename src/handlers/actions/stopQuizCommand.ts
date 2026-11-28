@@ -1,4 +1,4 @@
-import type { IDiscordCommand } from "./discordCommand.interfaces.js";
+import type { IDiscordCommand } from "./discordCommand.interfaces.ts";
 import {
   SlashCommandBuilder,
   type SlashCommandOptionsOnlyBuilder,
@@ -11,8 +11,8 @@ import {
   createEphemeralResponse,
   generateErrorResponse,
   generateOptionMissingErrorResponse,
-} from "../../util/interactionHelpers.js";
-import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.js";
+} from "../../util/interactionHelpers.ts";
+import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.ts";
 
 /** Handles the /stop_quiz slash command to end an active quiz session. */
 export class StopQuizCommand implements IDiscordCommand {

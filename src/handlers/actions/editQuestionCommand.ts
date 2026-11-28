@@ -1,4 +1,4 @@
-import type { IModalHandlerCommand } from "./discordCommand.interfaces.js";
+import type { IModalHandlerCommand } from "./discordCommand.interfaces.ts";
 import { ModalBuilder, SlashCommandBuilder, type SlashCommandOptionsOnlyBuilder } from "@discordjs/builders";
 import {
   type APIApplicationCommandAutocompleteInteraction,
@@ -16,12 +16,12 @@ import {
   getComponentValue,
   getIntegerOptionValue,
   getOptionValue,
-} from "../../util/interactionHelpers.js";
-import { createImageUpload, createLabeledTextInput, getUploadedFileUrl } from "../../util/commandHelpers.js";
-import type { Question } from "../../question.interfaces.js";
-import type { Answer } from "../../answer.interfaces.js";
-import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.js";
-import { ImageType } from "../../util/IQuestionStorage.interfaces.js";
+} from "../../util/interactionHelpers.ts";
+import { createImageUpload, createLabeledTextInput, getUploadedFileUrl } from "../../util/commandHelpers.ts";
+import type { Question } from "../../question.interfaces.ts";
+import type { Answer } from "../../answer.interfaces.ts";
+import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.ts";
+import { ImageType } from "../../util/IQuestionStorage.interfaces.ts";
 
 /** Discord shows at most this many answer buttons, so a question keeps at most this many answers. */
 const MaxAnswers = 6;

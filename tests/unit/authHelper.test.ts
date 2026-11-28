@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   HttpRequest,
-  HttpResponseInit,
+  type HttpResponseInit,
   InvocationContext,
 } from "@azure/functions";
 
-vi.mock("@src/util/config", () => ({
+vi.mock("../../src/util/config.ts", () => ({
   Config: {
     initialize: vi.fn().mockResolvedValue({}),
     quizMasterAccess: {
@@ -15,7 +15,7 @@ vi.mock("@src/util/config", () => ({
   },
 }));
 
-import { Config } from "@src/util/config";
+import { Config } from "../../src/util/config.ts";
 
 const notQuizMaster = {
   status: 403,
@@ -28,8 +28,8 @@ import {
   validateAuth,
   isErrorResponse,
   isValidationSuccess,
-  AuthResult,
-} from "@src/util/authHelper.js";
+  type AuthResult,
+} from "../../src/util/authHelper.ts";
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
@@ -395,6 +395,7 @@ describe("Auth Helper", () => {
       const response: AuthResult = {
         userId: "test-user",
         guildId: "test-guild",
+        canManageGuild: false,
       };
 
       expect(isErrorResponse(response)).toBe(false);

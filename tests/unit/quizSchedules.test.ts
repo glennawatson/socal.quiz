@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { dueStart, parseTime, startNeedingEvent, startsBetween } from "../../src/handlers/quizSchedules.js";
-import type { QuizSchedule } from "../../src/quizConfig.interfaces.js";
+import { dueStart, parseTime, startNeedingEvent, startsBetween } from "../../src/handlers/quizSchedules.ts";
+import type { QuizSchedule } from "../../src/quizConfig.interfaces.ts";
 
 // 2026-11-30 is a Monday.
-const monday = (time: string) => Date.parse(`2026-11-30T${time}:00Z`);
+const monday = (time: string): number => Date.parse(`2026-11-30T${time}:00Z`);
+const day = 86_400_000;
 
 const schedule = (extra: Partial<QuizSchedule> = {}): QuizSchedule => ({
   scheduleId: "s1",
@@ -14,16 +15,24 @@ const schedule = (extra: Partial<QuizSchedule> = {}): QuizSchedule => ({
   ...extra,
 });
 
+const iso = (ms: number | undefined): string | undefined => (ms === undefined ? undefined : new Date(ms).toISOString());
+
 describe("quizSchedules", () => {
   it("reads HH:MM times", () => {
     expect(parseTime("7:05")).toEqual({ hours: 7, minutes: 5 });
     expect(parseTime("24:00")).toBeUndefined();
+    expect(parseTime("12:60")).toBeUndefined();
     expect(parseTime("noon")).toBeUndefined();
   });
 
   it("lists starts on the chosen days", () => {
-    const starts = startsBetween(schedule(), monday("00:00"), monday("00:00") + 7 * 86_400_000);
-    expect(starts.map((s) => new Date(s).toISOString())).toEqual(["2026-11-30T19:30:00.000Z", "2026-12-02T19:30:00.000Z"]);
+    const starts = startsBetween(schedule(), monday("00:00"), monday("00:00") + 7 * day);
+    expect(starts.map(iso)).toEqual(["2026-11-30T19:30:00.000Z", "2026-12-02T19:30:00.000Z"]);
+  });
+
+  it("counts Sunday as day 0", () => {
+    const sunday = startsBetween(schedule({ daysOfWeek: [0] }), monday("00:00"), monday("00:00") + 7 * day);
+    expect(sunday.map(iso)).toEqual(["2026-12-06T19:30:00.000Z"]);
   });
 
   it("lists nothing without days or a valid time", () => {
@@ -44,10 +53,9 @@ describe("quizSchedules", () => {
     const withEvents = schedule({ createDiscordEvent: true });
     expect(startNeedingEvent(schedule(), monday("10:00"))).toBeUndefined();
     expect(startNeedingEvent(withEvents, monday("10:00"))).toBe(monday("19:30"));
-    expect(startNeedingEvent({ ...withEvents, eventCreatedForUtc: "2026-11-30T19:30:00.000Z" }, monday("10:00"))).toBeUndefined();
+    const created = { ...withEvents, eventCreatedForUtc: "2026-11-30T19:30:00.000Z" };
+    expect(startNeedingEvent(created, monday("10:00"))).toBeUndefined();
     // After Monday's quiz has started, Wednesday's is next.
-    expect(new Date(startNeedingEvent({ ...withEvents, eventCreatedForUtc: "2026-11-30T19:30:00.000Z" }, monday("20:00"))!).toISOString()).toBe(
-      "2026-12-02T19:30:00.000Z",
-    );
+    expect(iso(startNeedingEvent(created, monday("20:00")))).toBe("2026-12-02T19:30:00.000Z");
   });
 });

@@ -4,12 +4,12 @@ import {
   getGuildConfigHandler,
   getGuildRolesHandler,
   upsertGuildConfigHandler,
-} from "../../src/functions/guildConfigHttpTriggers.js";
-import { Config } from "../../src/util/config.js";
-import * as authHelper from "../../src/util/authHelper.js";
-import type { GuildQuizConfig } from "../../shared/quizConfig.interfaces.js";
+} from "../../src/functions/guildConfigHttpTriggers.ts";
+import { Config } from "../../src/util/config.ts";
+import * as authHelper from "../../src/util/authHelper.ts";
+import type { GuildQuizConfig } from "../../shared/quizConfig.interfaces.ts";
 
-vi.mock("../../src/util/authHelper.js", () => ({
+vi.mock("../../src/util/authHelper.ts", () => ({
   validateAuthAndQuizMasterAccess: vi.fn(),
   isErrorResponse: vi.fn(),
 }));
@@ -59,7 +59,7 @@ describe("guildConfigHttpTriggers", () => {
     mockGuildQuizConfigStorage.upsertConfig.mockReset();
     (Config as any).guildQuizConfigStorage = mockGuildQuizConfigStorage;
     (Config as any)["_initialized"] = true;
-    (Config as any)["_initializePromise"] = Promise.resolve(new Config());
+    (Config as any)["_initializePromise"] = Promise.resolve(Config);
   });
 
   describe("getGuildConfigHandler", () => {
@@ -82,7 +82,7 @@ describe("guildConfigHttpTriggers", () => {
     });
 
     it("should return config with default scope when no scope provided", async () => {
-      const authSuccess = { userId: "user-1", guildId: "guild-1" };
+      const authSuccess = { userId: "user-1", guildId: "guild-1", canManageGuild: false };
       validateAuthMock.mockResolvedValue(authSuccess);
       isErrorResponseMock.mockReturnValue(false);
 
@@ -104,7 +104,7 @@ describe("guildConfigHttpTriggers", () => {
     });
 
     it("should return config with custom scope when scope provided", async () => {
-      const authSuccess = { userId: "user-1", guildId: "guild-1" };
+      const authSuccess = { userId: "user-1", guildId: "guild-1", canManageGuild: false };
       validateAuthMock.mockResolvedValue(authSuccess);
       isErrorResponseMock.mockReturnValue(false);
 
@@ -125,7 +125,7 @@ describe("guildConfigHttpTriggers", () => {
     });
 
     it("should return null when no config exists", async () => {
-      const authSuccess = { userId: "user-1", guildId: "guild-1" };
+      const authSuccess = { userId: "user-1", guildId: "guild-1", canManageGuild: false };
       validateAuthMock.mockResolvedValue(authSuccess);
       isErrorResponseMock.mockReturnValue(false);
 
@@ -141,7 +141,7 @@ describe("guildConfigHttpTriggers", () => {
     });
 
     it("should return 500 on storage error", async () => {
-      const authSuccess = { userId: "user-1", guildId: "guild-1" };
+      const authSuccess = { userId: "user-1", guildId: "guild-1", canManageGuild: false };
       validateAuthMock.mockResolvedValue(authSuccess);
       isErrorResponseMock.mockReturnValue(false);
 
@@ -177,7 +177,7 @@ describe("guildConfigHttpTriggers", () => {
     });
 
     it("should return 400 for invalid JSON body", async () => {
-      const authSuccess = { userId: "user-1", guildId: "guild-1" };
+      const authSuccess = { userId: "user-1", guildId: "guild-1", canManageGuild: false };
       validateAuthMock.mockResolvedValue(authSuccess);
       isErrorResponseMock.mockReturnValue(false);
 
@@ -191,7 +191,7 @@ describe("guildConfigHttpTriggers", () => {
     });
 
     it("should return 400 when scope is missing", async () => {
-      const authSuccess = { userId: "user-1", guildId: "guild-1" };
+      const authSuccess = { userId: "user-1", guildId: "guild-1", canManageGuild: false };
       validateAuthMock.mockResolvedValue(authSuccess);
       isErrorResponseMock.mockReturnValue(false);
 
@@ -206,7 +206,7 @@ describe("guildConfigHttpTriggers", () => {
     });
 
     it("should return 200 on successful upsert", async () => {
-      const authSuccess = { userId: "user-1", guildId: "guild-1" };
+      const authSuccess = { userId: "user-1", guildId: "guild-1", canManageGuild: false };
       validateAuthMock.mockResolvedValue(authSuccess);
       isErrorResponseMock.mockReturnValue(false);
 
@@ -231,7 +231,7 @@ describe("guildConfigHttpTriggers", () => {
     });
 
     it("should return 500 on storage error", async () => {
-      const authSuccess = { userId: "user-1", guildId: "guild-1" };
+      const authSuccess = { userId: "user-1", guildId: "guild-1", canManageGuild: false };
       validateAuthMock.mockResolvedValue(authSuccess);
       isErrorResponseMock.mockReturnValue(false);
 

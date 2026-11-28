@@ -1,34 +1,45 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Config } from "@src/util/config.js";
-import { DiscordBotService } from "@src/handlers/discordBotService.js";
-import { QuestionStorage } from "@src/util/questionStorage.js";
-import { GuildStorage } from "@src/util/guildStorage.js";
-import { throwError } from "@src/util/errorHelpers.js";
-import { CommandManager } from "@src/handlers/actions/commandManager.js";
+import { Config } from "../../src/util/config.ts";
+import { DiscordBotService } from "../../src/handlers/discordBotService.ts";
+import { QuestionStorage } from "../../src/util/questionStorage.ts";
+import { GuildStorage } from "../../src/util/guildStorage.ts";
+import { CommandManager } from "../../src/handlers/actions/commandManager.ts";
 import { REST } from "@discordjs/rest";
-import { QuizImageStorage } from "@src/util/quizImageStorage.js";
-import { QuizManagerFactoryManager } from "@src/handlers/quizManagerFactoryManager.js";
-import { DurableClient } from "durable-functions";
-import { DurableQuizManager } from "@src/handlers/durableQuizManager.js";
-import { GuildQuizConfigStorage } from "@src/util/guildQuizConfigStorage.js";
-import { OAuth2Relay } from "@src/util/oauth2Relay.js";
+import { QuizImageStorage } from "../../src/util/quizImageStorage.ts";
+import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.ts";
+import type { DurableClient } from "durable-functions";
+import { DurableQuizManager } from "../../src/handlers/durableQuizManager.ts";
+import { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.ts";
+import type { QuizMasterAccess } from "../../src/util/quizMasterAccess.ts";
 
 vi.mock("@discordjs/rest");
-vi.mock("@src/handlers/discordBotService");
-vi.mock("@src/util/questionStorage");
-vi.mock("@src/util/quizImageStorage");
-vi.mock("@src/util/guildStorage");
-vi.mock("@src/util/guildQuizConfigStorage");
-vi.mock("@src/util/playerStatsStorage");
-vi.mock("@src/util/gameHistoryStorage");
-vi.mock("@src/util/oauth2Relay");
-vi.mock("@src/util/errorHelpers", () => ({
+vi.mock("../../src/handlers/discordBotService.ts");
+vi.mock("../../src/util/questionStorage.ts");
+vi.mock("../../src/util/quizImageStorage.ts");
+vi.mock("../../src/util/guildStorage.ts");
+vi.mock("../../src/util/guildQuizConfigStorage.ts");
+vi.mock("../../src/util/playerStatsStorage.ts");
+vi.mock("../../src/util/gameHistoryStorage.ts");
+vi.mock("../../src/util/oauth2Relay.ts");
+vi.mock("../../src/util/errorHelpers.ts", () => ({
   throwError: vi.fn((msg: string): never => {
     throw new Error(msg);
   }),
 }));
 
-const mockedThrowError = vi.mocked(throwError);
+/** The storage and service objects a test passes to Config.initialize. */
+function makeParts() {
+  const imageStorage = new QuizImageStorage("mock-connection-string", "mock-key", "mock-name");
+  const questionStorage = new QuestionStorage(imageStorage);
+  const guildStorage = new GuildStorage();
+  const configStorage = new GuildQuizConfigStorage();
+  const factory = new QuizManagerFactoryManager(
+    () => new DurableQuizManager(new REST(), questionStorage, {} as DurableClient, configStorage),
+  );
+  const commandManager = new CommandManager(factory, questionStorage, "mockClientId", new REST(), {} as QuizMasterAccess, configStorage);
+  const botService = new DiscordBotService(guildStorage, factory, commandManager, new REST(), configStorage, {} as QuizMasterAccess);
+  return { imageStorage, questionStorage, guildStorage, factory, botService };
+}
 
 describe("Config", () => {
   beforeEach(() => {
@@ -45,328 +56,123 @@ describe("Config", () => {
     process.env.AZURE_STORAGE_ACCOUNT_NAME = "test-account-name";
   });
 
-  it("should use provided quizManagerFactory when provided", async () => {
-    const mockQuizManagerFactory = new QuizManagerFactoryManager(
-      () =>
-        new DurableQuizManager(
-          new REST(),
-          new QuestionStorage(
-            new QuizImageStorage(
-              "mock-connection-string",
-              "mock-key",
-              "mock-name",
-            ),
-          ),
-          {} as DurableClient,
-          new GuildQuizConfigStorage(),
-        ),
-    );
-
+  it("uses the quiz manager factory it is given", async () => {
+    const parts = makeParts();
     await Config.initialize(
       undefined,
       "mockToken",
       "mockClientId",
       "mockPublicKey",
-      new QuestionStorage(
-        new QuizImageStorage("mock-connection-string", "mock-key", "mock-name"),
-      ),
-      new GuildStorage(),
-      new QuizImageStorage("mock-connection-string", "mock-key", "mock-name"),
-      mockQuizManagerFactory,
-      new DiscordBotService(
-        new GuildStorage(),
-        mockQuizManagerFactory,
-        new CommandManager(
-          mockQuizManagerFactory,
-          new QuestionStorage(
-            new QuizImageStorage(
-              "mock-connection-string",
-              "mock-key",
-              "mock-name",
-            ),
-          ),
-          "mockClientId",
-          new REST(),
-        ),
-      ),
+      parts.questionStorage,
+      parts.guildStorage,
+      parts.imageStorage,
+      parts.factory,
+      parts.botService,
     );
 
-    expect(Config.quizManagerFactory).toBe(mockQuizManagerFactory);
+    expect(Config.quizManagerFactory).toBe(parts.factory);
   });
 
-  it("should throw error when durableClient is not provided", async () => {
-    mockedThrowError.mockImplementation((message: string) => {
-      throw new Error(message);
-    });
-
-    // const mockQuizImageStorageClient = new QuizImageStorage(
-    //     "mock-connection-string",
-    //     "mock-key",
-    //     "mock-name"
-    // );
-    // const mockQuestionStorage = new QuestionStorage(mockQuizImageStorageClient);
-
-    await expect(async () => {
-      await Config.initialize(
-        undefined, // No durableClient provided
-        "mockToken",
-        "mockClientId",
-        "mockPublicKey",
-      );
-
-      await Config.quizManagerFactory.getQuizManager("123");
-    }).rejects.toThrow("must have valid durable client");
+  it("fails to make a quiz manager without a durable client", async () => {
+    await Config.initialize(undefined, "mockToken", "mockClientId", "mockPublicKey");
+    await expect(Config.quizManagerFactory.getQuizManager("123")).rejects.toThrow("must have valid durable client");
   });
 
-  it("should create new QuizManagerFactoryManager when not provided", async () => {
-    const mockDurableClient = {} as DurableClient;
-    const mockQuizImageStorageClient = new QuizImageStorage(
-      "mock-connection-string",
-      "mock-key",
-      "mock-name",
-    );
-    const mockQuestionStorage = new QuestionStorage(mockQuizImageStorageClient);
-
+  it("creates a quiz manager factory when none is given", async () => {
+    const parts = makeParts();
     await Config.initialize(
-      mockDurableClient,
+      {} as DurableClient,
       "mockToken",
       "mockClientId",
       "mockPublicKey",
-      mockQuestionStorage,
-      new GuildStorage(),
-      mockQuizImageStorageClient,
+      parts.questionStorage,
+      parts.guildStorage,
+      parts.imageStorage,
       undefined,
-      new DiscordBotService(
-        new GuildStorage(),
-        new QuizManagerFactoryManager(
-          () =>
-            new DurableQuizManager(
-              new REST(),
-              mockQuestionStorage,
-              mockDurableClient,
-            ),
-        ),
-        new CommandManager(
-          new QuizManagerFactoryManager(
-            () =>
-              new DurableQuizManager(
-                new REST(),
-                mockQuestionStorage,
-                mockDurableClient,
-                new GuildQuizConfigStorage(),
-              ),
-          ),
-          mockQuestionStorage,
-          "mockClientId",
-          new REST(),
-        ),
-      ),
+      parts.botService,
     );
 
     expect(Config.quizManagerFactory).toBeInstanceOf(QuizManagerFactoryManager);
   });
 
-  it("should initialize with provided values", async () => {
-    const mockRest = new REST();
-    const mockToken = "mockToken";
-    const mockClientId = "mockClientId";
-    const mockPublicKey = "mockPublicKey";
-    const mockQuizImageStorageClient = new QuizImageStorage(
-      "mock-connection-string",
-      "mock-key",
-      "mock-name",
-    );
-    const mockQuestionStorage = new QuestionStorage(mockQuizImageStorageClient);
-    const mockGuildStorage = new GuildStorage();
-    const mockQuizManagerFactory = new QuizManagerFactoryManager(
-      () =>
-        new DurableQuizManager(
-          mockRest,
-          mockQuestionStorage,
-          {} as DurableClient,
-          new GuildQuizConfigStorage(),
-        ),
-    );
-    const mockCommandManager = new CommandManager(
-      mockQuizManagerFactory,
-      mockQuestionStorage,
-      mockClientId,
-      mockRest,
-    );
-    const mockDiscordBotService = new DiscordBotService(
-      mockGuildStorage,
-      mockQuizManagerFactory,
-      mockCommandManager,
-    );
-
+  it("keeps the values it is given", async () => {
+    const parts = makeParts();
     await Config.initialize(
       undefined,
-      mockToken,
-      mockClientId,
-      mockPublicKey,
-      mockQuestionStorage,
-      mockGuildStorage,
-      mockQuizImageStorageClient,
-      mockQuizManagerFactory,
-      mockDiscordBotService,
+      "mockToken",
+      "mockClientId",
+      "mockPublicKey",
+      parts.questionStorage,
+      parts.guildStorage,
+      parts.imageStorage,
+      parts.factory,
+      parts.botService,
     );
 
-    expect(Config.token).toBe(mockToken);
-    expect(Config.clientId).toBe(mockClientId);
-    expect(Config.publicKey).toBe(mockPublicKey);
-    expect(Config.questionStorage).toBe(mockQuestionStorage);
-    expect(Config.guildStorage).toBe(mockGuildStorage);
-    expect(Config.discordBotService).toBe(mockDiscordBotService);
+    expect(Config.token).toBe("mockToken");
+    expect(Config.clientId).toBe("mockClientId");
+    expect(Config.publicKey).toBe("mockPublicKey");
+    expect(Config.questionStorage).toBe(parts.questionStorage);
+    expect(Config.guildStorage).toBe(parts.guildStorage);
+    expect(Config.discordBotService).toBe(parts.botService);
   });
 
-  it("should throw error if DISCORD_BOT_TOKEN environment variable is missing", async () => {
-    mockedThrowError.mockImplementation((message: string) => {
-      throw new Error(message);
-    });
-
+  it.each(["DISCORD_BOT_TOKEN", "DISCORD_CLIENT_ID", "DISCORD_PUBLIC_KEY"])("fails when %s is missing", async (name) => {
     const originalEnv = { ...process.env };
-    delete process.env.DISCORD_BOT_TOKEN;
+    delete process.env[name];
 
-    await expect(Config.initialize()).rejects.toThrow(
-      "Environment variable DISCORD_BOT_TOKEN is missing.",
-    );
+    await expect(Config.initialize()).rejects.toThrow(`Environment variable ${name} is missing.`);
 
     process.env = originalEnv;
   });
 
-  it("should throw error if DISCORD_CLIENT_ID environment variable is missing", async () => {
-    mockedThrowError.mockImplementation((message: string) => {
-      throw new Error(message);
-    });
-
-    const originalEnv = { ...process.env };
-    delete process.env.DISCORD_CLIENT_ID;
-
-    await expect(Config.initialize()).rejects.toThrow(
-      "Environment variable DISCORD_CLIENT_ID is missing.",
-    );
-
-    process.env = originalEnv;
-  });
-
-  it("should throw error if DISCORD_PUBLIC_KEY environment variable is missing", async () => {
-    mockedThrowError.mockImplementation((message: string) => {
-      throw new Error(message);
-    });
-
-    const originalEnv = { ...process.env };
-    delete process.env.DISCORD_PUBLIC_KEY;
-
-    await expect(Config.initialize()).rejects.toThrow(
-      "Environment variable DISCORD_PUBLIC_KEY is missing.",
-    );
-
-    process.env = originalEnv;
-  });
-
-  it("should not reinitialize if already initialized", async () => {
-    const mockToken = "mockToken";
-    const mockClientId = "mockClientId";
-    const mockPublicKey = "mockPublicKey";
-    const mockQuizImageStorageClient = new QuizImageStorage(
-      "mock-connection-string",
-      "mock-key",
-      "mock-name",
-    );
-    const mockQuestionStorage = new QuestionStorage(mockQuizImageStorageClient);
-    const mockGuildStorage = new GuildStorage();
-    const mockQuizManagerFactory = new QuizManagerFactoryManager(
-      () =>
-        new DurableQuizManager(
-          new REST(),
-          mockQuestionStorage,
-          {} as DurableClient,
-        ),
-    );
-    const mockCommandManager = new CommandManager(
-      mockQuizManagerFactory,
-      mockQuestionStorage,
-      mockClientId,
-      new REST(),
-    );
-    const mockDiscordBotService = new DiscordBotService(
-      mockGuildStorage,
-      mockQuizManagerFactory,
-      mockCommandManager,
-    );
-
-    await Config.initialize(
+  it("initializes once", async () => {
+    const parts = makeParts();
+    const args = [
       undefined,
-      mockToken,
-      mockClientId,
-      mockPublicKey,
-      mockQuestionStorage,
-      mockGuildStorage,
-      mockQuizImageStorageClient,
-      mockQuizManagerFactory,
-      mockDiscordBotService,
-    );
-    const initialConfig = Config["_initializePromise"];
+      "mockToken",
+      "mockClientId",
+      "mockPublicKey",
+      parts.questionStorage,
+      parts.guildStorage,
+      parts.imageStorage,
+      parts.factory,
+      parts.botService,
+    ] as const;
 
-    await Config.initialize(
-      undefined,
-      mockToken,
-      mockClientId,
-      mockPublicKey,
-      mockQuestionStorage,
-      mockGuildStorage,
-      mockQuizImageStorageClient,
-      mockQuizManagerFactory,
-      mockDiscordBotService,
-    );
-    const subsequentConfig = Config["_initializePromise"];
+    await Config.initialize(...args);
+    const first = Config["_initializePromise"];
+    await Config.initialize(...args);
 
-    expect(initialConfig).toBe(subsequentConfig);
+    expect(Config["_initializePromise"]).toBe(first);
   });
 
-  it("should resolve existing instance if already initialized", async () => {
+  it("returns the existing configuration once initialized", async () => {
     Config["_initialized"] = true;
-    const instance = await Config.initialize();
-    expect(instance).toBeInstanceOf(Config);
+    expect(await Config.initialize()).toBeInstanceOf(Config);
   });
 
-  it("should initialize discordBotService with new instance when not provided", async () => {
-    const mockToken = "mockToken";
-    const mockClientId = "mockClientId";
-    const mockPublicKey = "mockPublicKey";
-    const mockQuizImageStorageClient = new QuizImageStorage(
-      "mock-connection-string",
-      "mock-key",
-      "mock-name",
-    );
-    const mockQuestionStorage = new QuestionStorage(mockQuizImageStorageClient);
-    const mockGuildStorage = new GuildStorage();
-    const mockQuizManagerFactory = new QuizManagerFactoryManager(
-      () =>
-        new DurableQuizManager(
-          new REST(),
-          mockQuestionStorage,
-          {} as DurableClient,
-        ),
-    );
+  it("builds the bot service with the guild config and quizmaster access when none is given", async () => {
+    const parts = makeParts();
+    vi.mocked(DiscordBotService).mockClear();
 
     await Config.initialize(
       undefined,
-      mockToken,
-      mockClientId,
-      mockPublicKey,
-      mockQuestionStorage,
-      mockGuildStorage,
-      mockQuizImageStorageClient,
-      mockQuizManagerFactory,
+      "mockToken",
+      "mockClientId",
+      "mockPublicKey",
+      parts.questionStorage,
+      parts.guildStorage,
+      parts.imageStorage,
+      parts.factory,
     );
 
     expect(Config.discordBotService).toBeInstanceOf(DiscordBotService);
     expect(DiscordBotService).toHaveBeenCalledTimes(1);
     const callArgs = vi.mocked(DiscordBotService).mock.calls[0];
     expect(callArgs).toHaveLength(6);
-    expect(callArgs?.[0]).toBe(mockGuildStorage);
-    expect(callArgs?.[1]).toBe(mockQuizManagerFactory);
+    expect(callArgs?.[0]).toBe(parts.guildStorage);
+    expect(callArgs?.[1]).toBe(parts.factory);
     expect(callArgs?.[4]).toBe(Config.guildQuizConfigStorage);
     expect(callArgs?.[5]).toBe(Config.quizMasterAccess);
   });

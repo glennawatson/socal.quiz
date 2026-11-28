@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { throwError } from "../../src/util/errorHelpers.js";
+import { throwError } from "../../src/util/errorHelpers.ts";
 
 describe("throwError", () => {
   it("should throw an Error with the provided message", () => {

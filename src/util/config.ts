@@ -1,18 +1,18 @@
-import { DiscordBotService } from "../handlers/discordBotService.js";
-import { QuestionStorage } from "./questionStorage.js";
-import { GuildStorage } from "./guildStorage.js";
-import { throwError } from "./errorHelpers.js";
+import { DiscordBotService } from "../handlers/discordBotService.ts";
+import { QuestionStorage } from "./questionStorage.ts";
+import { GuildStorage } from "./guildStorage.ts";
+import { throwError } from "./errorHelpers.ts";
 import { REST } from "@discordjs/rest";
 import { DurableClient } from "durable-functions";
-import { CommandManager } from "../handlers/actions/commandManager.js";
-import { QuizImageStorage } from "./quizImageStorage.js";
-import { DurableQuizManager } from "../handlers/durableQuizManager.js";
-import { QuizManagerFactoryManager } from "../handlers/quizManagerFactoryManager.js";
-import { OAuth2Relay } from "./oauth2Relay.js";
-import { GuildQuizConfigStorage } from "./guildQuizConfigStorage.js";
-import { QuizMasterAccess } from "./quizMasterAccess.js";
-import { PlayerStatsStorage } from "./playerStatsStorage.js";
-import { GameHistoryStorage } from "./gameHistoryStorage.js";
+import { CommandManager } from "../handlers/actions/commandManager.ts";
+import { QuizImageStorage } from "./quizImageStorage.ts";
+import { DurableQuizManager } from "../handlers/durableQuizManager.ts";
+import { QuizManagerFactoryManager } from "../handlers/quizManagerFactoryManager.ts";
+import { OAuth2Relay } from "./oauth2Relay.ts";
+import { GuildQuizConfigStorage } from "./guildQuizConfigStorage.ts";
+import { QuizMasterAccess } from "./quizMasterAccess.ts";
+import { PlayerStatsStorage } from "./playerStatsStorage.ts";
+import { GameHistoryStorage } from "./gameHistoryStorage.ts";
 
 /**
  * Singleton configuration class that initializes and holds all shared

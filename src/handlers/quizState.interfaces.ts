@@ -1,6 +1,6 @@
-import type { Question } from "../question.interfaces.js";
-import type { InterQuestionMessage, QuizAdvanceMode, QuizFormat, ScoringRules } from "../quizConfig.interfaces.js";
-import type { PlayerAnswer } from "./scoring.js";
+import type { Question } from "../question.interfaces.ts";
+import type { InterQuestionMessage, QuizAdvanceMode, QuizFormat, ScoringRules } from "../quizConfig.interfaces.ts";
+import type { PlayerAnswer } from "./scoring.ts";
 
 /** User ID to points. A plain object so the state survives the JSON round trip Durable Functions makes. */
 export type Scoreboard = Record<string, number>;

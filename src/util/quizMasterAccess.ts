@@ -1,6 +1,6 @@
 import { REST } from "@discordjs/rest";
 import { type APIGuildMember, PermissionFlagsBits, Routes } from "discord-api-types/v10";
-import type { GuildQuizConfigStorage } from "./guildQuizConfigStorage.js";
+import type { GuildQuizConfigStorage } from "./guildQuizConfigStorage.ts";
 
 /** The role the bot creates for quizmasters when a guild has not chosen one. */
 export const QuizMasterRoleName = "Quiz Master";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { joinNames, points, resolveLocale, SupportedLocales, t } from "../../src/handlers/i18n.js";
+import { joinNames, points, resolveLocale, SupportedLocales, t } from "../../src/handlers/i18n.ts";
 
 describe("i18n", () => {
   it("picks the closest supported language", () => {

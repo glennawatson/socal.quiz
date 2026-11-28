@@ -6,12 +6,12 @@ import {
   TableTransaction
 } from "@azure/data-tables";
 import { randomUUID } from "node:crypto";
-import type { Question } from "../question.interfaces.js";
-import type { Answer } from "../answer.interfaces.js";
-import { ImageType, type IQuestionStorage } from "./IQuestionStorage.interfaces.js";
-import { QuizImageStorage } from "./quizImageStorage.js";
-import type { QuestionBank } from "../questionBank.interfaces.js";
-import { fromJsonProperties, toJsonProperties } from "./tableJson.js";
+import type { Question } from "../question.interfaces.ts";
+import type { Answer } from "../answer.interfaces.ts";
+import { ImageType, type IQuestionStorage } from "./IQuestionStorage.interfaces.ts";
+import { QuizImageStorage } from "./quizImageStorage.ts";
+import type { QuestionBank } from "../questionBank.interfaces.ts";
+import { fromJsonProperties, toJsonProperties } from "./tableJson.ts";
 
 /**
  * Manages question bank persistence in Azure Table Storage.

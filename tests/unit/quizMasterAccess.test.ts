@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Routes } from "discord-api-types/v10";
-import { canManageGuild, QuizMasterAccess } from "../../src/util/quizMasterAccess.js";
-import { defaultQuizConfig } from "../../src/quizConfig.interfaces.js";
+import { canManageGuild, QuizMasterAccess } from "../../src/util/quizMasterAccess.ts";
+import { defaultQuizConfig } from "../../src/quizConfig.interfaces.ts";
 
 const manageGuild = (1n << 5n).toString();
 const administrator = (1n << 3n).toString();

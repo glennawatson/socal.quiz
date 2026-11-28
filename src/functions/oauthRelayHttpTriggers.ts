@@ -1,5 +1,5 @@
 import { InvocationContext, HttpRequest, type HttpResponseInit, app } from "@azure/functions";
-import { Config } from "../util/config.js";
+import { Config } from "../util/config.ts";
 import { parse } from 'querystring';
 
 /**

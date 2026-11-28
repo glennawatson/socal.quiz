@@ -1,1 +1,1 @@
-export type { QuestionBank } from "../shared/questionBank.interfaces.js";
+export type { QuestionBank } from "../shared/questionBank.interfaces.ts";

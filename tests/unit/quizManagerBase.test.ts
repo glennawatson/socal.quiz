@@ -1,21 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { REST } from "@discordjs/rest";
-import { QuizManagerBase } from "../../src/handlers/quizManagerBase.js";
+import { QuizManagerBase } from "../../src/handlers/quizManagerBase.ts";
 import {
-  APIInteraction,
+  type APIInteraction,
   ComponentType,
   InteractionResponseType,
   InteractionType,
   MessageFlags,
 } from "discord-api-types/v10";
-import { createEphemeralResponse } from "../../src/util/interactionHelpers.js";
-import { IQuestionStorage } from "../../src/util/IQuestionStorage.interfaces.js";
-import { QuizState } from "../../src/handlers/quizState.interfaces.js";
-import { Question } from "../../src/question.interfaces.js";
-import { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.js";
-import { defaultQuizConfig } from "../../shared/quizConfig.interfaces.js";
-import type { AnswerEvent } from "../../src/handlers/answerEvent.interfaces.js";
-import type { LiveStatus } from "../../src/handlers/quizProgress.js";
+import { createEphemeralResponse } from "../../src/util/interactionHelpers.ts";
+import { type IQuestionStorage } from "../../src/util/IQuestionStorage.interfaces.ts";
+import { type QuizState } from "../../src/handlers/quizState.interfaces.ts";
+import { type Question } from "../../src/question.interfaces.ts";
+import { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.ts";
+import { defaultQuizConfig } from "../../shared/quizConfig.interfaces.ts";
+import type { AnswerEvent } from "../../src/handlers/answerEvent.interfaces.ts";
+import type { LiveStatus } from "../../src/handlers/quizProgress.ts";
 
 class QuizManagerBaseImpl extends QuizManagerBase {
   public raised: AnswerEvent[] = [];

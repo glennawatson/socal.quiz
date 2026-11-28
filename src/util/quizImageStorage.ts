@@ -4,11 +4,11 @@ import {
   generateBlobSASQueryParameters,
   StorageSharedKeyCredential,
 } from "@azure/storage-blob";
-import { throwError } from "./errorHelpers.js";
-import { ImageType } from "./IQuestionStorage.interfaces.js";
+import { throwError } from "./errorHelpers.ts";
+import { ImageType } from "./IQuestionStorage.interfaces.ts";
 import { fileTypeFromBuffer } from "file-type";
 import sharp from "sharp";
-import type { IQuizImageStorage } from "./IQuizImageStorage.interfaces.js";
+import type { IQuizImageStorage } from "./IQuizImageStorage.interfaces.ts";
 
 const MAX_FILE_SIZE_BYTES = 8 * 1024 * 1024; // 8MB for Discord
 const VALID_IMAGE_TYPES = [
@@ -161,12 +161,14 @@ export class QuizImageStorage implements IQuizImageStorage {
       `${partitionKey}.jpg`,
     );
 
+    const now = Date.now();
     const sasOptions = {
       containerName: containerName,
       blobName: `${partitionKey}.jpg`,
-      permissions: BlobSASPermissions.parse("r"), // Read permission
-      startsOn: new Date(),
-      expiresOn: new Date(new Date().valueOf() + 86400 * 1000), // Expires in 24 hours
+      permissions: BlobSASPermissions.parse("r"),
+      startsOn: new Date(now),
+      // Discord shows the picture during the game, so a day is ample.
+      expiresOn: new Date(now + 24 * 60 * 60_000),
     };
 
     const sharedKeyCredential = new StorageSharedKeyCredential(

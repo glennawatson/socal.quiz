@@ -1,11 +1,11 @@
-import type { Question } from "../question.interfaces.js";
+import type { Question } from "../question.interfaces.ts";
 import { EmbedBuilder } from "@discordjs/builders";
 import { type APIMessage, type RESTPatchAPIWebhookWithTokenMessageJSONBody, Routes } from "discord-api-types/v10";
-import { QuizImageStorage } from "../util/quizImageStorage.js";
+import { QuizImageStorage } from "../util/quizImageStorage.ts";
 import { REST } from "@discordjs/rest";
-import type { QuizState } from "./quizState.interfaces.js";
-import type { InterQuestionMessage } from "../quizConfig.interfaces.js";
-import { composeAnswerGrid } from "../util/answerImageComposer.js";
+import type { QuizState } from "./quizState.interfaces.ts";
+import type { InterQuestionMessage } from "../quizConfig.interfaces.ts";
+import { composeAnswerGrid } from "../util/answerImageComposer.ts";
 import {
   buildFinalResultsMessage,
   buildQuestionMessage,
@@ -15,7 +15,7 @@ import {
   buildSummaryMessage,
   buildTieBreakMessage,
   type QuestionPhase,
-} from "./quizMessages.js";
+} from "./quizMessages.ts";
 
 /** What posting a question returns to the orchestrator. */
 export interface PostedQuestion {

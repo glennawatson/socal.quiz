@@ -1,16 +1,18 @@
 {
   "name": "socal.quiz",
   "version": "1.0.0",
-  "description": "",
-  "module": "esnext",
+  "description": "A Discord quiz bot on Azure Functions",
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "watch": "tsc -w",
     "clean": "rm -rf dist",
     "prestart": "npm run clean && npm run build",
     "start": "func start",
     "build": "tsc --build tsconfig.json",
-    "build:tests": "tsc --build tsconfig.tests.json",
+    "typecheck": "tsc -p tsconfig.tests.json",
     "test": "vitest",
     "lint": "oxlint --type-aware src shared",
     "coverage": "vitest run --coverage"
@@ -21,21 +23,15 @@
     "@azure/storage-blob": "^12.34.0",
     "@discordjs/builders": "^1.15.0",
     "@discordjs/rest": "^2.6.3",
-    "@types/luxon": "^3.7.6",
     "discord-api-types": "^0.38.60",
     "discord-verify": "^1.2.0",
     "durable-functions": "^3.6.0",
     "file-type": "^22.3.0",
-    "luxon": "^3.7.2",
-    "openid-client": "^6.9.1",
-    "rxjs": "^7.8.2",
-    "set-interval-async": "^3.0.6",
     "sharp": "^0.35.5"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^24.19.4",
     "@vitest/coverage-v8": "^5.1.2",
-    "dotenv": "^18.0.10",
     "oxlint": "^1.95.0",
     "oxlint-tsgolint": "^7.0.2009",
     "prettier": "^3.10.1",
@@ -44,6 +40,6 @@
   },
   "main": "dist/src/functions/*.js",
   "overrides": {
-    "undici": "^6.29.1"
+    "uuid": "^14.0.3"
   }
 }

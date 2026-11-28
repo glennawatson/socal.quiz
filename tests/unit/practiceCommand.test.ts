@@ -7,9 +7,9 @@ import {
   PracticeCommand,
   PracticeLength,
   pickPracticeQuestion,
-} from "../../src/handlers/actions/practiceCommand.js";
-import type { IQuestionStorage } from "../../src/util/IQuestionStorage.interfaces.js";
-import type { Question } from "../../src/question.interfaces.js";
+} from "../../src/handlers/actions/practiceCommand.ts";
+import type { IQuestionStorage } from "../../src/util/IQuestionStorage.interfaces.ts";
+import type { Question } from "../../src/question.interfaces.ts";
 
 const q = (id: string, extra: Partial<Question> = {}): Question => ({
   questionId: id,

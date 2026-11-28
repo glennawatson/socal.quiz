@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NextQuestionCommand } from "../../src/handlers/actions/nextQuestionCommand.js";
+import { NextQuestionCommand } from "../../src/handlers/actions/nextQuestionCommand.ts";
 import {
-  APIChatInputApplicationCommandInteraction,
+  type APIChatInputApplicationCommandInteraction,
   ApplicationCommandType,
   ChannelType,
   InteractionType,
@@ -11,8 +11,8 @@ import {
   createEphemeralResponse,
   generateErrorResponse,
   generateOptionMissingErrorResponse,
-} from "../../src/util/interactionHelpers.js";
-import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.js";
+} from "../../src/util/interactionHelpers.ts";
+import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.ts";
 
 describe("NextQuestionCommand", () => {
   let quizManagerFactoryManagerMock: QuizManagerFactoryManager;

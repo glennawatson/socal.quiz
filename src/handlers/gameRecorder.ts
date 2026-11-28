@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { ComponentType, MessageFlags, Routes } from "discord-api-types/v10";
-import { Config } from "../util/config.js";
-import { AllTime, type PlayerStats, periodsFor } from "../util/playerStatsStorage.js";
-import { DefaultConfigScope } from "../util/guildQuizConfigStorage.js";
-import { type Achievement, newAchievements } from "./achievements.js";
-import type { QuizState } from "./quizState.interfaces.js";
-import { rankScores } from "./scoreboard.js";
-import { t } from "./i18n.js";
+import { Config } from "../util/config.ts";
+import { AllTime, type PlayerStats, periodsFor } from "../util/playerStatsStorage.ts";
+import { DefaultConfigScope } from "../util/guildQuizConfigStorage.ts";
+import { type Achievement, newAchievements } from "./achievements.ts";
+import type { QuizState } from "./quizState.interfaces.ts";
+import { rankScores } from "./scoreboard.ts";
+import { t } from "./i18n.ts";
 
 /** The rank given to players who scored nothing. */
 const Unplaced = Number.MAX_SAFE_INTEGER;

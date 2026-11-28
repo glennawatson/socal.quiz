@@ -1,31 +1,31 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { HttpRequest, InvocationContext } from "@azure/functions";
 import { RestError } from "@azure/data-tables";
-import { Config } from "@src/util/config.js";
-import { QuestionStorage } from "@src/util/questionStorage.js";
-import { QuizImageStorage } from "@src/util/quizImageStorage.js";
+import { Config } from "../../src/util/config.ts";
+import { QuestionStorage } from "../../src/util/questionStorage.ts";
+import { QuizImageStorage } from "../../src/util/quizImageStorage.ts";
 import {
   deleteQuestionBankHandler,
   getQuestionBankHandler,
   upsertQuestionBankHandler,
   getQuestionBankNamesHandler,
   getGuildsHandler,
-} from "@src/functions/questionBankHttpTriggers.js";
+} from "../../src/functions/questionBankHttpTriggers.ts";
 import {
   validateAuthAndQuizMasterAccess,
   validateAuth,
   isErrorResponse,
   isValidationSuccess,
-} from "@src/util/authHelper.js";
+} from "../../src/util/authHelper.ts";
 
-vi.mock("@src/util/authHelper", () => ({
+vi.mock("../../src/util/authHelper.ts", () => ({
   validateAuthAndQuizMasterAccess: vi.fn(),
   validateAuth: vi.fn(),
   isErrorResponse: vi.fn(),
   isValidationSuccess: vi.fn(),
 }));
 
-vi.mock("@src/util/config.js");
+vi.mock("../../src/util/config.ts");
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
@@ -90,6 +90,7 @@ describe("Question Handlers", () => {
     vi.mocked(validateAuthAndQuizMasterAccess).mockResolvedValue({
       guildId: "testGuildId",
       userId: "abc",
+      canManageGuild: false,
     });
     vi.mocked(isErrorResponse).mockReturnValue(false);
     mockFetch.mockReset();

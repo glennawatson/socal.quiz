@@ -1,7 +1,7 @@
-import { IQuestionStorage, ImageType } from "../../../src/util/IQuestionStorage.interfaces.js";
-import { Question } from "../../../src/question.interfaces.js";
-import { Answer } from "../../../src/answer.interfaces.js";
-import { QuestionBank } from "../../../src/questionBank.interfaces.js";
+import { type IQuestionStorage, ImageType } from "../../../src/util/IQuestionStorage.interfaces.ts";
+import { type Question } from "../../../src/question.interfaces.ts";
+import { type Answer } from "../../../src/answer.interfaces.ts";
+import { type QuestionBank } from "../../../src/questionBank.interfaces.ts";
 
 export class MockQuizQuestionStorage implements IQuestionStorage {
   async getQuestionBank(guildId: string, bankName: string): Promise<QuestionBank> {

@@ -1,20 +1,20 @@
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from "@azure/functions";
 import * as df from "durable-functions";
 import { type APIChannel, ChannelType, InteractionResponseType, Routes } from "discord-api-types/v10";
-import { Config } from "../util/config.js";
-import { isErrorResponse, validateAuthAndQuizMasterAccess } from "../util/authHelper.js";
-import { DurableQuizManager } from "../handlers/durableQuizManager.js";
-import { QuizAdvanceMode } from "../quizConfig.interfaces.js";
-import { periodKey } from "../handlers/actions/leaderboardCommands.js";
+import { Config } from "../util/config.ts";
+import { isErrorResponse, validateAuthAndQuizMasterAccess } from "../util/authHelper.ts";
+import { DurableQuizManager } from "../handlers/durableQuizManager.ts";
+import { QuizAdvanceMode } from "../quizConfig.interfaces.ts";
+import { periodKey } from "../handlers/actions/leaderboardCommands.ts";
 import type {
   ChannelView,
   LiveControlAction,
   LiveControlRequest,
   LiveQuizView,
   StartQuizRequest,
-} from "../../shared/live.interfaces.js";
-import type { GameHistoryResponse, LeaderboardEntry, LeaderboardResponse } from "../../shared/history.interfaces.js";
-import { memberNames } from "../util/memberNames.js";
+} from "../../shared/live.interfaces.ts";
+import type { GameHistoryResponse, LeaderboardEntry, LeaderboardResponse } from "../../shared/history.interfaces.ts";
+import { memberNames } from "../util/memberNames.ts";
 
 /**
  * Builds a JSON response.

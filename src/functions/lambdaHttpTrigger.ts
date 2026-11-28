@@ -2,10 +2,10 @@ import { app, HttpRequest, type HttpResponseInit, InvocationContext } from "@azu
 import { verify } from "discord-verify";
 import { type APIInteraction, InteractionResponseType, InteractionType } from "discord-api-types/v10";
 
-import { Config } from "../util/config.js";
+import { Config } from "../util/config.ts";
 import { getClient } from "durable-functions";
 import * as df from "durable-functions";
-import { deferredReply, shouldDefer } from "../handlers/deferredInteractions.js";
+import { deferredReply, shouldDefer } from "../handlers/deferredInteractions.ts";
 
 /**
  * Builds a JSON reply. Discord requires `application/json` on every interaction response, including PONG.

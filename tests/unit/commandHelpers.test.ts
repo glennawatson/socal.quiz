@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ComponentType, TextInputStyle } from "discord-api-types/v10";
-import { createImageUpload, createLabeledTextInput, getUploadedFileUrl } from "../../src/util/commandHelpers.js";
-import { getComponentValue } from "../../src/util/interactionHelpers.js";
+import { createImageUpload, createLabeledTextInput, getUploadedFileUrl } from "../../src/util/commandHelpers.ts";
+import { getComponentValue } from "../../src/util/interactionHelpers.ts";
 
 describe("commandHelpers", () => {
   it("wraps a text input in a Label with no deprecated text input label", () => {

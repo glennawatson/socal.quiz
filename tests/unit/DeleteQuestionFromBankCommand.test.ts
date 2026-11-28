@@ -1,8 +1,8 @@
-import { QuestionStorage } from "../../src/util/questionStorage.js";
-import { DeleteQuestionFromBankCommand } from "../../src/handlers/actions/deleteQuestionFromBankCommand.js";
+import { QuestionStorage } from "../../src/util/questionStorage.ts";
+import { DeleteQuestionFromBankCommand } from "../../src/handlers/actions/deleteQuestionFromBankCommand.ts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  APIChatInputApplicationCommandInteraction,
+  type APIChatInputApplicationCommandInteraction,
   ApplicationCommandOptionType,
   ApplicationCommandType,
   ChannelType,
@@ -13,7 +13,7 @@ import {
   createEphemeralResponse,
   generateErrorResponse,
   generateOptionMissingErrorResponse,
-} from "../../src/util/interactionHelpers.js";
+} from "../../src/util/interactionHelpers.ts";
 
 describe("DeleteQuestionFromBankCommand", () => {
   let questionStorageMock: QuestionStorage;
@@ -40,7 +40,7 @@ describe("DeleteQuestionFromBankCommand", () => {
   describe("execute", () => {
     it("should return a error if guild id is null", async () => {
       const interaction = generateBankOptions("123", "sampleBank");
-      interaction.guild_id = undefined;
+      delete interaction.guild_id;
 
       const response = await deleteQuestionFromBankCommand.execute(interaction);
 

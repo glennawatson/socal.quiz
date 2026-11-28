@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Routes } from "discord-api-types/v10";
 
-vi.mock("../../src/util/config.js", () => ({
+vi.mock("../../src/util/config.ts", () => ({
   Config: {
     rest: { post: vi.fn(), put: vi.fn(), delete: vi.fn() },
     playerStatsStorage: { get: vi.fn(), save: vi.fn() },
@@ -10,11 +10,11 @@ vi.mock("../../src/util/config.js", () => ({
   },
 }));
 
-import { addGameToStats, passWinnerRole, recordGame } from "../../src/handlers/gameRecorder.js";
-import { newAchievements } from "../../src/handlers/achievements.js";
-import { Config } from "../../src/util/config.js";
-import { emptyStats, periodsFor, type PlayerStats } from "../../src/util/playerStatsStorage.js";
-import { makeQuizState } from "../helpers/quizStateFactory.js";
+import { addGameToStats, passWinnerRole, recordGame } from "../../src/handlers/gameRecorder.ts";
+import { newAchievements } from "../../src/handlers/achievements.ts";
+import { Config } from "../../src/util/config.ts";
+import { emptyStats, periodsFor, type PlayerStats } from "../../src/util/playerStatsStorage.ts";
+import { makeQuizState } from "../helpers/quizStateFactory.ts";
 
 const finished = () =>
   makeQuizState({
@@ -34,6 +34,8 @@ describe("periodsFor", () => {
     expect(periodsFor(new Date("2026-11-28T12:00:00Z"))).toEqual({ month: "m:2026-11", week: "w:2026-W48" });
     // 1 January 2027 is a Friday, so it belongs to the last ISO week of 2026.
     expect(periodsFor(new Date("2027-01-01T00:00:00Z")).week).toBe("w:2026-W53");
+    // 29 December 2025 is a Monday whose week belongs to 2026.
+    expect(periodsFor(new Date("2025-12-29T09:00:00Z")).week).toBe("w:2026-W01");
   });
 });
 

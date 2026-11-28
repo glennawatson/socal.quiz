@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  APIChatInputApplicationCommandInteraction,
-  APIInteractionResponse,
-  APIModalSubmitInteraction,
+  type APIChatInputApplicationCommandInteraction,
+  type APIInteractionResponse,
+  type APIModalSubmitInteraction,
   ApplicationCommandType,
   ChannelType,
   InteractionResponseType,
@@ -10,12 +10,12 @@ import {
   Locale,
   MessageFlags,
 } from "discord-api-types/v10";
-import { CommandManager } from "../../src/handlers/actions/commandManager.js";
-import { createEphemeralResponse } from "../../src/util/interactionHelpers.js";
+import { CommandManager } from "../../src/handlers/actions/commandManager.ts";
+import { createEphemeralResponse } from "../../src/util/interactionHelpers.ts";
 import { SlashCommandBuilder } from "@discordjs/builders";
-import { IModalHandlerCommand } from "../../src/handlers/actions/discordCommand.interfaces.js";
-import { QuizMasterAccess } from "../../src/util/quizMasterAccess.js";
-import { defaultQuizConfig } from "../../src/quizConfig.interfaces.js";
+import { type IModalHandlerCommand } from "../../src/handlers/actions/discordCommand.interfaces.ts";
+import { QuizMasterAccess } from "../../src/util/quizMasterAccess.ts";
+import { defaultQuizConfig } from "../../src/quizConfig.interfaces.ts";
 
 const quizMasterDenied =
   "Only quizmasters can use this command. Ask a server manager to give you the quizmaster role.";
@@ -566,7 +566,8 @@ describe("CommandManager", () => {
         name: "edit_question",
       };
       commandManager.registerCommand(editCommand);
-      commandManager.registerCommand({ ...editCommand, name: "edit", handleModalSubmit: vi.fn() });
+      const shorterCommand: IModalHandlerCommand = { ...editCommand, name: "edit", handleModalSubmit: vi.fn() };
+      commandManager.registerCommand(shorterCommand);
 
       const modal = (permissions: string) =>
         ({

@@ -1,1 +1,1 @@
-export type { Answer } from "../shared/answer.interfaces.js";
+export type { Answer } from "../shared/answer.interfaces.ts";

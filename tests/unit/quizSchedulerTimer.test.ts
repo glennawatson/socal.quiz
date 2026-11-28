@@ -10,7 +10,7 @@ vi.mock("durable-functions", () => ({
 
 vi.mock("@azure/functions", () => ({ app: { timer: vi.fn() } }));
 
-vi.mock("../../src/util/config.js", () => ({
+vi.mock("../../src/util/config.ts", () => ({
   Config: {
     initialize: vi.fn(),
     rest: { post: vi.fn(), get: vi.fn(async () => ({ type: 0, name: "trivia" })) },
@@ -19,9 +19,9 @@ vi.mock("../../src/util/config.js", () => ({
   },
 }));
 
-import { eventLocation, quizSchedulerTimer, runGuildSchedules } from "../../src/functions/quizSchedulerTimer.js";
-import { Config } from "../../src/util/config.js";
-import type { GuildQuizConfig } from "../../src/quizConfig.interfaces.js";
+import { eventLocation, quizSchedulerTimer, runGuildSchedules } from "../../src/functions/quizSchedulerTimer.ts";
+import { Config } from "../../src/util/config.ts";
+import type { GuildQuizConfig } from "../../src/quizConfig.interfaces.ts";
 
 const context = { log: vi.fn(), warn: vi.fn(), error: vi.fn() } as never;
 // A Monday.
@@ -48,7 +48,7 @@ describe("quiz scheduler", () => {
       shuffle: true,
       locale: "fr",
     });
-    expect(schedules![0]!.lastRunUtc).toBe(new Date(now).toISOString());
+    expect(schedules![0]!.lastRunUtc).toBe("2026-11-30T19:32:00.000Z");
   });
 
   it("returns nothing when no schedule is due", async () => {

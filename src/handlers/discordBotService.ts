@@ -1,4 +1,4 @@
-import { CommandManager } from "./actions/commandManager.js";
+import { CommandManager } from "./actions/commandManager.ts";
 import {
   type APIInteraction,
   type APIInteractionResponse,
@@ -9,12 +9,12 @@ import {
 import {
   createEphemeralResponse,
   generateErrorResponse,
-} from "../util/interactionHelpers.js";
-import { GuildStorage } from "../util/guildStorage.js";
-import { QuizManagerFactoryManager } from "./quizManagerFactoryManager.js";
+} from "../util/interactionHelpers.ts";
+import { GuildStorage } from "../util/guildStorage.ts";
+import { QuizManagerFactoryManager } from "./quizManagerFactoryManager.ts";
 import { REST } from "@discordjs/rest";
-import { DefaultConfigScope, type GuildQuizConfigStorage } from "../util/guildQuizConfigStorage.js";
-import { QuizMasterRoleName, type QuizMasterAccess } from "../util/quizMasterAccess.js";
+import { DefaultConfigScope, type GuildQuizConfigStorage } from "../util/guildQuizConfigStorage.ts";
+import { QuizMasterRoleName, type QuizMasterAccess } from "../util/quizMasterAccess.ts";
 
 const QUIZ_MASTER_ROLE_COLOR = 0x2ecc71; // Green
 

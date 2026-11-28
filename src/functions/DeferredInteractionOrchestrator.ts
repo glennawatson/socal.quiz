@@ -2,8 +2,8 @@ import type { InvocationContext } from "@azure/functions";
 import * as df from "durable-functions";
 import type { ActivityHandler, OrchestrationContext, OrchestrationHandler } from "durable-functions";
 import { type APIInteraction, Routes } from "discord-api-types/v10";
-import { Config } from "../util/config.js";
-import { toFollowUp } from "../handlers/deferredInteractions.js";
+import { Config } from "../util/config.ts";
+import { toFollowUp } from "../handlers/deferredInteractions.ts";
 
 /**
  * Finishes an interaction that was answered with a deferred reply. Azure Functions stops work once the

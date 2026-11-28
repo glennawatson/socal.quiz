@@ -1,4 +1,4 @@
-import type { Scoreboard } from "./quizState.interfaces.js";
+import type { Scoreboard } from "./quizState.interfaces.ts";
 
 /** One line of a leaderboard. */
 export interface RankedScore {

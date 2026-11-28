@@ -1,5 +1,5 @@
 import { odata, RestError, TableClient, type TableEntity } from "@azure/data-tables";
-import { defaultQuizConfig } from "../quizConfig.interfaces.js";
+import { defaultQuizConfig } from "../quizConfig.interfaces.ts";
 import type {
   GuildQuizConfig,
   InterQuestionMessage,
@@ -8,9 +8,9 @@ import type {
   QuizSchedule,
   ResolvedQuizConfig,
   ScoringRules,
-} from "../quizConfig.interfaces.js";
-import type { QuizFormat } from "../../shared/quizConfig.interfaces.js";
-import { fromJsonProperties, toJsonProperties } from "./tableJson.js";
+} from "../quizConfig.interfaces.ts";
+import type { QuizFormat } from "../../shared/quizConfig.interfaces.ts";
+import { fromJsonProperties, toJsonProperties } from "./tableJson.ts";
 
 /** The guild-wide config scope. */
 export const DefaultConfigScope = "default";

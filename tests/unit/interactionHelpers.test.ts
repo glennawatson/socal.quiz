@@ -8,11 +8,11 @@ import {
   getOptionValue,
   getComponentValue,
   getComponentValueNumber,
-} from "../../src/util/interactionHelpers.js";
+} from "../../src/util/interactionHelpers.ts";
 import {
   ApplicationCommandOptionType,
-  APIApplicationCommandInteractionDataOption,
-  APIModalSubmissionComponent,
+  type APIApplicationCommandInteractionDataOption,
+  type APIModalSubmissionComponent,
 } from "discord-api-types/v10";
 
 describe("interactionHelpers", () => {

@@ -4,14 +4,14 @@ import {
   type HttpResponseInit,
   type InvocationContext,
 } from "@azure/functions";
-import { Config } from "../util/config.js";
+import { Config } from "../util/config.ts";
 import {
   isErrorResponse,
   validateAuthAndQuizMasterAccess,
-} from "../util/authHelper.js";
-import type { GuildQuizConfig } from "../quizConfig.interfaces.js";
+} from "../util/authHelper.ts";
+import type { GuildQuizConfig } from "../quizConfig.interfaces.ts";
 import { type APIRole, Routes } from "discord-api-types/v10";
-import type { GuildRolesResponse } from "../../shared/api.interfaces.js";
+import type { GuildRolesResponse } from "../../shared/api.interfaces.ts";
 
 /**
  * Retrieves the guild quiz configuration for the authenticated guild.

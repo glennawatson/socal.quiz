@@ -5,10 +5,10 @@ import {
   InteractionResponseType,
   InteractionType,
 } from "discord-api-types/v10";
-import { EditQuestionCommand } from "@src/handlers/actions/editQuestionCommand.js";
-import type { IQuestionStorage } from "@src/util/IQuestionStorage.interfaces.js";
-import type { Question } from "@src/question.interfaces.js";
-import { createEphemeralResponse, generateOptionMissingErrorResponse } from "@src/util/interactionHelpers.js";
+import { EditQuestionCommand } from "../../src/handlers/actions/editQuestionCommand.ts";
+import type { IQuestionStorage } from "../../src/util/IQuestionStorage.interfaces.ts";
+import type { Question } from "../../src/question.interfaces.ts";
+import { createEphemeralResponse, generateOptionMissingErrorResponse } from "../../src/util/interactionHelpers.ts";
 
 const questionId = "11111111-2222-3333-4444-555555555555";
 

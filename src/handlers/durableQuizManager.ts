@@ -1,12 +1,12 @@
 import { REST } from "@discordjs/rest";
-import type { IQuestionStorage } from "../util/IQuestionStorage.interfaces.js";
+import type { IQuestionStorage } from "../util/IQuestionStorage.interfaces.ts";
 import { DurableClient, OrchestrationRuntimeStatus } from "durable-functions";
-import type { QuizState } from "./quizState.interfaces.js";
-import { QuizManagerBase } from "./quizManagerBase.js";
-import type { AnswerEvent } from "./answerEvent.interfaces.js";
-import type { GuildQuizConfigStorage } from "../util/guildQuizConfigStorage.js";
-import { QuizEvent } from "./quizEvents.js";
-import type { LiveStatus } from "./quizProgress.js";
+import type { QuizState } from "./quizState.interfaces.ts";
+import { QuizManagerBase } from "./quizManagerBase.ts";
+import type { AnswerEvent } from "./answerEvent.interfaces.ts";
+import type { GuildQuizConfigStorage } from "../util/guildQuizConfigStorage.ts";
+import { QuizEvent } from "./quizEvents.ts";
+import type { LiveStatus } from "./quizProgress.ts";
 
 /**
  * Generates an instance ID based on guild and channel IDs.

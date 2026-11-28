@@ -1,4 +1,4 @@
-import type { QuizAdvanceMode } from "./quizConfig.interfaces.js";
+import type { QuizAdvanceMode } from "./quizConfig.interfaces.ts";
 
 /** A control the web panel can send to a running quiz. */
 export type LiveControlAction = "next" | "skipRound" | "extend" | "pause" | "resume" | "stop";

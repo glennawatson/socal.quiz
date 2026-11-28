@@ -1,6 +1,6 @@
 import sharp, { type OverlayOptions } from "sharp";
-import type { Answer } from "../answer.interfaces.js";
-import type { QuizImageStorage } from "./quizImageStorage.js";
+import type { Answer } from "../answer.interfaces.ts";
+import type { QuizImageStorage } from "./quizImageStorage.ts";
 
 const CELL_WIDTH = 400;
 const CELL_HEIGHT = 300;

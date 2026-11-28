@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { QuizRound, QuizState } from "../../src/handlers/quizState.interfaces.js";
-import type { Question } from "../../src/question.interfaces.js";
-import { QuizAdvanceMode } from "../../src/quizConfig.interfaces.js";
-import { QuizEvent } from "../../src/handlers/quizEvents.js";
-import { makeQuizState } from "../helpers/quizStateFactory.js";
+import type { QuizRound, QuizState } from "../../src/handlers/quizState.interfaces.ts";
+import type { Question } from "../../src/question.interfaces.ts";
+import { QuizAdvanceMode } from "../../src/quizConfig.interfaces.ts";
+import { QuizEvent } from "../../src/handlers/quizEvents.ts";
+import { makeQuizState } from "../helpers/quizStateFactory.ts";
 
 vi.mock("durable-functions", () => ({
   app: {
@@ -13,7 +13,7 @@ vi.mock("durable-functions", () => ({
   getClient: vi.fn(),
 }));
 
-vi.mock("../../src/handlers/quizStateManager.js", () => ({
+vi.mock("../../src/handlers/quizStateManager.ts", () => ({
   postQuestion: vi.fn(),
   updateQuestionStatus: vi.fn(),
   closeQuestion: vi.fn(),
@@ -26,9 +26,9 @@ vi.mock("../../src/handlers/quizStateManager.js", () => ({
   showFinalResults: vi.fn(),
 }));
 
-vi.mock("../../src/handlers/gameRecorder.js", () => ({ recordGame: vi.fn() }));
+vi.mock("../../src/handlers/gameRecorder.ts", () => ({ recordGame: vi.fn() }));
 
-vi.mock("../../src/util/config.js", () => ({
+vi.mock("../../src/util/config.ts", () => ({
   Config: {
     initialize: vi.fn(),
     rest: {},
@@ -50,7 +50,7 @@ import {
   PostTieBreak,
   RecordGame,
   StatusRefreshMs,
-} from "../../src/functions/QuizOrchestrator.js";
+} from "../../src/functions/QuizOrchestrator.ts";
 import {
   closeQuestion,
   postQuestion,
@@ -62,9 +62,9 @@ import {
   showRoundResults,
   showFinalResults,
   updateQuestionStatus,
-} from "../../src/handlers/quizStateManager.js";
-import { recordGame } from "../../src/handlers/gameRecorder.js";
-import { Config } from "../../src/util/config.js";
+} from "../../src/handlers/quizStateManager.ts";
+import { recordGame } from "../../src/handlers/gameRecorder.ts";
+import { Config } from "../../src/util/config.ts";
 
 /** A fake durable task. The orchestrator only reads `result` and calls `cancel`. */
 interface FakeTask {
@@ -156,7 +156,8 @@ function run(quiz: QuizState, steps: Step[]) {
   const gen = QuizOrchestrator(context as never);
   let state = gen.next();
   while (!state.done) {
-    const value = state.value as FakeTask;
+    // The fake context hands out FakeTasks, so every yielded task is one.
+    const value = state.value as unknown as FakeTask;
     if (value.kind === "activity") {
       activities.push({ name: value.name!, input: value.input });
       state = gen.next(value.name === "PostQuestion" ? { messageId: `msg-${activities.length}`, imageUrl: "img" } : undefined);

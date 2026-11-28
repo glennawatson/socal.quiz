@@ -6,8 +6,8 @@ import {
   LeaderboardCommand,
   periodKey,
   StatsCommand,
-} from "../../src/handlers/actions/leaderboardCommands.js";
-import { emptyStats, type PlayerStatsStorage } from "../../src/util/playerStatsStorage.js";
+} from "../../src/handlers/actions/leaderboardCommands.ts";
+import { emptyStats, type PlayerStatsStorage } from "../../src/util/playerStatsStorage.ts";
 
 const now = new Date("2026-11-28T12:00:00Z");
 

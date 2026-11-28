@@ -1,4 +1,4 @@
-import type { IComponentHandlerCommand } from "./discordCommand.interfaces.js";
+import type { IComponentHandlerCommand } from "./discordCommand.interfaces.ts";
 import { SlashCommandBuilder, type SlashCommandOptionsOnlyBuilder } from "@discordjs/builders";
 import {
   type APIActionRowComponent,
@@ -17,10 +17,10 @@ import {
   generateErrorResponse,
   generateOptionMissingErrorResponse,
   getOptionValue,
-} from "../../util/interactionHelpers.js";
-import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.js";
-import { type Question, QuestionType } from "../../question.interfaces.js";
-import { letter } from "../quizMessages.js";
+} from "../../util/interactionHelpers.ts";
+import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.ts";
+import { type Question, QuestionType } from "../../question.interfaces.ts";
+import { letter } from "../quizMessages.ts";
 
 /** How many questions one practice run asks. */
 export const PracticeLength = 5;

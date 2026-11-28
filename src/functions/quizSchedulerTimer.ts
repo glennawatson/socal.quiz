@@ -8,9 +8,9 @@ import {
   GuildScheduledEventPrivacyLevel,
   Routes,
 } from "discord-api-types/v10";
-import { Config } from "../util/config.js";
-import type { GuildQuizConfig, QuizSchedule } from "../quizConfig.interfaces.js";
-import { dueStart, EventDurationMs, startNeedingEvent } from "../handlers/quizSchedules.js";
+import { Config } from "../util/config.ts";
+import type { GuildQuizConfig, QuizSchedule } from "../quizConfig.interfaces.ts";
+import { dueStart, EventDurationMs, startNeedingEvent } from "../handlers/quizSchedules.ts";
 
 /**
  * Works out where a Discord event happens. A voice or stage channel hosts the event itself, so members join the

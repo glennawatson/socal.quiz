@@ -1,4 +1,4 @@
-import type { IModalHandlerCommand } from "./discordCommand.interfaces.js";
+import type { IModalHandlerCommand } from "./discordCommand.interfaces.ts";
 import {
   type APIChatInputApplicationCommandInteraction,
   type APIInteractionResponse,
@@ -16,15 +16,15 @@ import {
   createEphemeralResponse,
   generateErrorResponse,
   getComponentValue,
-} from "../../util/interactionHelpers.js";
+} from "../../util/interactionHelpers.ts";
 import {
   createImageUpload,
   createLabeledTextInput,
   getUploadedFileUrl,
-} from "../../util/commandHelpers.js";
-import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.js";
-import type { Answer } from "../../answer.interfaces.js";
-import type { QuestionBank } from "../../questionBank.interfaces.js";
+} from "../../util/commandHelpers.ts";
+import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.ts";
+import type { Answer } from "../../answer.interfaces.ts";
+import type { QuestionBank } from "../../questionBank.interfaces.ts";
 
 /** Handles the /add_question_to_bank slash command and its modal submission to add a new question to a bank. */
 export class AddQuestionToBankCommand implements IModalHandlerCommand {

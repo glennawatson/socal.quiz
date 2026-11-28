@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { OAuth2Relay } from "../../src/util/oauth2Relay.js";
+import { OAuth2Relay } from "../../src/util/oauth2Relay.ts";
 
 describe("OAuth2Relay", () => {
   let relay: OAuth2Relay;

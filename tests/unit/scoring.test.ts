@@ -7,9 +7,9 @@ import {
   parseNumberGuess,
   parseOrderGuess,
   scoreQuestion,
-} from "../../src/handlers/scoring.js";
-import type { Question } from "../../src/question.interfaces.js";
-import type { ScoringRules } from "../../src/quizConfig.interfaces.js";
+} from "../../src/handlers/scoring.ts";
+import type { Question } from "../../src/question.interfaces.ts";
+import type { ScoringRules } from "../../src/quizConfig.interfaces.ts";
 
 const choice: Question = {
   questionId: "q",

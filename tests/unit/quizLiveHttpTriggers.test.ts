@@ -15,17 +15,17 @@ const manager = {
 
 vi.mock("durable-functions", () => ({ getClient: vi.fn(), input: { durableClient: vi.fn() } }));
 vi.mock("@azure/functions", () => ({ app: { http: vi.fn() } }));
-vi.mock("../../src/handlers/durableQuizManager.js", () => ({ DurableQuizManager: vi.fn(function () { return manager; }) }));
-vi.mock("../../src/util/authHelper.js", () => ({
+vi.mock("../../src/handlers/durableQuizManager.ts", () => ({ DurableQuizManager: vi.fn(function () { return manager; }) }));
+vi.mock("../../src/util/authHelper.ts", () => ({
   validateAuthAndQuizMasterAccess: vi.fn(async () => ({ guildId: "g", userId: "u", canManageGuild: false })),
   isErrorResponse: (value: { status?: number }) => value.status !== undefined,
 }));
-vi.mock("../../src/util/memberNames.js", () => ({
+vi.mock("../../src/util/memberNames.ts", () => ({
   memberNames: vi.fn(async (_rest: unknown, _guild: string, ids: Iterable<string>) =>
     Object.fromEntries([...ids].map((id) => [id, `Name ${id}`])),
   ),
 }));
-vi.mock("../../src/util/config.js", () => ({
+vi.mock("../../src/util/config.ts", () => ({
   Config: {
     initialize: vi.fn(),
     rest: { get: vi.fn() },
@@ -41,9 +41,9 @@ import {
   getLeaderboardHandler,
   getLiveQuizHandler,
   startLiveQuizHandler,
-} from "../../src/functions/quizLiveHttpTriggers.js";
-import { Config } from "../../src/util/config.js";
-import * as authHelper from "../../src/util/authHelper.js";
+} from "../../src/functions/quizLiveHttpTriggers.ts";
+import { Config } from "../../src/util/config.ts";
+import * as authHelper from "../../src/util/authHelper.ts";
 
 const request = (query: Record<string, string> = {}, body?: unknown): HttpRequest =>
   ({

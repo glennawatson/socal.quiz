@@ -1,20 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { StartQuizCommand } from "../../src/handlers/actions/startQuizCommand.js";
+import { StartQuizCommand } from "../../src/handlers/actions/startQuizCommand.ts";
 import {
   createEphemeralResponse,
   generateErrorResponse,
   generateOptionMissingErrorResponse,
-} from "../../src/util/interactionHelpers.js";
+} from "../../src/util/interactionHelpers.ts";
 import {
-  APIChatInputApplicationCommandInteraction,
+  type APIChatInputApplicationCommandInteraction,
   ApplicationCommandOptionType,
   ApplicationCommandType,
   ChannelType,
   GuildMemberFlags,
   Locale,
 } from "discord-api-types/v10";
-import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.js";
-import { MockQuizManager } from "./mocks/mockQuizManager.js";
+import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.ts";
+import { MockQuizManager } from "./mocks/mockQuizManager.ts";
 
 describe("StartQuizCommand", () => {
   let startQuizCommand: StartQuizCommand;

@@ -1,4 +1,4 @@
-import type { IDiscordCommand } from "./discordCommand.interfaces.js";
+import type { IDiscordCommand } from "./discordCommand.interfaces.ts";
 import {
   SlashCommandBuilder,
   type SlashCommandOptionsOnlyBuilder,
@@ -11,8 +11,8 @@ import {
   createEphemeralResponse,
   generateErrorResponse,
   generateOptionMissingErrorResponse,
-} from "../../util/interactionHelpers.js";
-import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.js";
+} from "../../util/interactionHelpers.ts";
+import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.ts";
 
 /** Handles the /next_question slash command to manually advance to the next quiz question. */
 export class NextQuestionCommand implements IDiscordCommand {

@@ -1,4 +1,4 @@
-import type { IDiscordCommand } from "./discordCommand.interfaces.js";
+import type { IDiscordCommand } from "./discordCommand.interfaces.ts";
 import {
   SlashCommandBuilder,
   type SlashCommandOptionsOnlyBuilder,
@@ -12,9 +12,9 @@ import {
   generateErrorResponse,
   generateOptionMissingErrorResponse,
   getOptionValue,
-} from "../../util/interactionHelpers.js";
+} from "../../util/interactionHelpers.ts";
 
-import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.js";
+import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.ts";
 
 /** Handles the /delete_question_bank slash command to remove an entire question bank. */
 export class DeleteQuestionBankCommand implements IDiscordCommand {

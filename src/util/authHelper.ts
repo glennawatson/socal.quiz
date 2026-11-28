@@ -1,7 +1,7 @@
 import { HttpRequest, type HttpResponseInit, InvocationContext } from "@azure/functions";
-import { Config } from "./config.js";
+import { Config } from "./config.ts";
 import type { RESTAPIPartialCurrentUserGuild, APIUser } from "discord-api-types/v10";
-import { canManageGuild } from "./quizMasterAccess.js";
+import { canManageGuild } from "./quizMasterAccess.ts";
 
 await Config.initialize();
 

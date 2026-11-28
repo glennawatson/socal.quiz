@@ -7,8 +7,8 @@ import {
   revokeToken,
   userInfo,
   preflight,
-} from "../../src/functions/oauthRelayHttpTriggers.js";
-import { Config } from "../../src/util/config.js";
+} from "../../src/functions/oauthRelayHttpTriggers.ts";
+import { Config } from "../../src/util/config.ts";
 
 const mockOAuth2Relay = {
   getAuthorizeUrl: vi.fn(),
@@ -69,7 +69,7 @@ describe("oauthRelayHttpTriggers", () => {
     vi.clearAllMocks();
     (Config as any).oauth2Relay = mockOAuth2Relay;
     (Config as any)["_initialized"] = true;
-    (Config as any)["_initializePromise"] = Promise.resolve(new Config());
+    (Config as any)["_initializePromise"] = Promise.resolve(Config);
   });
 
   describe("initiateOAuth", () => {

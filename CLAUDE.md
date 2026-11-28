@@ -20,18 +20,16 @@ The system has two parts:
 
 ## Tech Stack & Targets
 
-- **TypeScript 7** (native Go compiler) — use latest features: `verbatimModuleSyntax`, `erasableSyntaxOnly`, `isolatedModules`, `exactOptionalPropertyTypes`, iterator helpers, Set methods, inferred type predicates
-- **Node.js 22** — target runtime for Azure Functions and CI (`.nvmrc` pins this)
-- **nvm** — used for Node.js version management; run `nvm use` before any npm commands
+- **TypeScript 7** (native Go compiler). Target `ES2025`, `NodeNext` modules, `rewriteRelativeImportExtensions`, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `isolatedModules`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`
+- **Node.js 24** — runtime for local work, CI and Azure Functions (`.nvmrc` pins it; CI reads it with `node-version-file`)
 - **ESM only** — `"type": "module"` in package.json, `NodeNext` module resolution
-- **No enums, no parameter properties** — `erasableSyntaxOnly` enforced for Node.js native type-stripping compatibility
-- **Vitest 5** — test runner, runs `.ts` files directly (no build step needed for tests)
-- **oxlint + Prettier** — linting (`npm run lint`, type-aware through tsgolint, configured in `.oxlintrc.json`) and formatting. ESLint is gone because typescript-eslint cannot run on TypeScript 7.
-- **sharp** — image processing (replaced deprecated `gm`)
-- **React 19 + Vite** — web client SPA framework
-- **shadcn/ui + Tailwind CSS 4** — web client UI components and styling
-- **TanStack Query + TanStack Table** — data fetching/caching and data grid for web client
-- **React Hook Form + Zod** — form handling and validation for web client
+- **No enums, no namespaces, no parameter properties** — `erasableSyntaxOnly` keeps the source runnable by Node.js type stripping
+- **Vitest 5** — test runner, runs `.ts` files directly; `npm run typecheck` type-checks `src`, `shared` and `tests`
+- **oxlint + Prettier** — linting (`npm run lint`, type-aware through tsgolint, configured in `.oxlintrc.json`) and formatting. ESLint is gone because typescript-eslint cannot run on TypeScript 7. oxlint honours `eslint-disable` comments, so never add one; fix the code
+- **sharp** — image processing
+- **React 19 + Vite 8** — web client SPA framework
+- **shadcn/ui (Base UI) + Tailwind CSS 4** — web client UI components and styling
+- **TanStack Query** — data fetching and caching for the web client
 
 ## Project Structure
 
@@ -57,11 +55,9 @@ main.bicep           # Azure infrastructure as code
 ## Key Commands
 
 ```bash
-# Always run nvm use first to ensure correct Node.js version
-nvm use
-
 # Backend
 npm run build        # Compile TypeScript
+npm run typecheck    # Type-check src, shared and tests
 npm test             # Run tests (vitest, no build step needed)
 npm run coverage     # Run tests with coverage
 npm start            # Start Azure Functions locally (builds first)
@@ -74,7 +70,11 @@ npm run dev          # Start Vite dev server with API proxy to localhost:7071
 
 ## Conventions
 
+- Import local files by their `.ts` name (`./quizRounds.ts`); `rewriteRelativeImportExtensions` turns them into `.js` on build. Tests use relative paths too, not an alias
 - Use `import type` for type-only imports (enforced by `verbatimModuleSyntax`)
+- Use `satisfies` with discord-api-types request types (such as `RESTPostAPIGuildScheduledEventJSONBody`) so Discord request bodies are checked against the API
+- Use ES2025 built-ins where they fit: `Map.groupBy`/`Object.groupBy`, `Set` methods, iterator helpers, `Promise.try`, `RegExp.escape`, `toSorted`/`findLast`. Do not use ESNext-only APIs such as `Temporal` or `Map.getOrInsertComputed`: Node.js 24 does not have them, and the `ES2025` target keeps them out
+- Never patch built-in prototypes
 - Use `as const` objects + type unions instead of enums
 - Use explicit field declarations instead of constructor parameter properties
 - Use `crypto.randomUUID()` instead of uuid package

@@ -1,21 +1,21 @@
-export type { Answer } from "./answer.interfaces.js";
-export type { Question } from "./question.interfaces.js";
+export type { Answer } from "./answer.interfaces.ts";
+export type { Question } from "./question.interfaces.ts";
 export type {
   GameHistoryResponse,
   GameRecord,
   LeaderboardEntry,
   LeaderboardResponse,
   QuestionStatView,
-} from "./history.interfaces.js";
+} from "./history.interfaces.ts";
 export type {
   ChannelView,
   LiveControlAction,
   LiveControlRequest,
   LiveQuizView,
   StartQuizRequest,
-} from "./live.interfaces.js";
-export { QuestionType } from "./question.interfaces.js";
-export type { QuestionBank } from "./questionBank.interfaces.js";
+} from "./live.interfaces.ts";
+export { QuestionType } from "./question.interfaces.ts";
+export type { QuestionBank } from "./questionBank.interfaces.ts";
 export type {
   AnswerRequestBody,
   QuestionRequestBody,
@@ -26,7 +26,7 @@ export type {
   AnswerView,
   QuestionView,
   QuestionBankView,
-} from "./api.interfaces.js";
+} from "./api.interfaces.ts";
 export type {
   InterQuestionMessage,
   GuildQuizConfig,
@@ -34,5 +34,5 @@ export type {
   QuizRoundConfig,
   QuizSchedule,
   ScoringRules,
-} from "./quizConfig.interfaces.js";
-export { QuizAdvanceMode, QuizFormat, defaultQuizConfig } from "./quizConfig.interfaces.js";
+} from "./quizConfig.interfaces.ts";
+export { QuizAdvanceMode, QuizFormat, defaultQuizConfig } from "./quizConfig.interfaces.ts";

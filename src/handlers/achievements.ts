@@ -1,4 +1,4 @@
-import type { PlayerStats } from "../util/playerStatsStorage.js";
+import type { PlayerStats } from "../util/playerStatsStorage.ts";
 
 /** What a player did in the game just finished, beyond their running totals. */
 export interface GameFacts {

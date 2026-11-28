@@ -4,18 +4,18 @@ import {
   type HttpResponseInit,
   InvocationContext,
 } from "@azure/functions";
-import { Config } from "../util/config.js";
-import {ImageType} from "../util/IQuestionStorage.interfaces.js";
+import { Config } from "../util/config.ts";
+import {ImageType} from "../util/IQuestionStorage.interfaces.ts";
 import {
   isErrorResponse, isValidationSuccess, validateAuth,
   validateAuthAndQuizMasterAccess,
-} from "../util/authHelper.js";
+} from "../util/authHelper.ts";
 import { type APIGuild, Routes } from "discord-api-types/v10";
-import type { Question } from "../question.interfaces.js";
-import type { IQuizImageStorage } from "../util/IQuizImageStorage.interfaces.js";
-import type { QuestionBank } from "../questionBank.interfaces.js";
+import type { Question } from "../question.interfaces.ts";
+import type { IQuizImageStorage } from "../util/IQuizImageStorage.interfaces.ts";
+import type { QuestionBank } from "../questionBank.interfaces.ts";
 
-import type { AnswerRequestBody, QuestionBankView, QuestionView } from "../../shared/api.interfaces.js";
+import type { AnswerRequestBody, QuestionBankView, QuestionView } from "../../shared/api.interfaces.ts";
 import { RestError } from "@azure/data-tables";
 
 /** Extends Question with optional image URLs and answer bodies for the HTTP request payload. */

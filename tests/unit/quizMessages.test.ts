@@ -12,10 +12,10 @@ import {
   correctAnswerText,
   formatLeaderboard,
   teamScores,
-} from "../../src/handlers/quizMessages.js";
-import type { QuizRound } from "../../src/handlers/quizState.interfaces.js";
-import type { Question } from "../../src/question.interfaces.js";
-import { makeQuizState } from "../helpers/quizStateFactory.js";
+} from "../../src/handlers/quizMessages.ts";
+import type { QuizRound } from "../../src/handlers/quizState.interfaces.ts";
+import type { Question } from "../../src/question.interfaces.ts";
+import { makeQuizState } from "../helpers/quizStateFactory.ts";
 
 /** Joins every text display in a Components V2 message. */
 function textOf(body: ReturnType<typeof buildFinalResultsMessage>): string {

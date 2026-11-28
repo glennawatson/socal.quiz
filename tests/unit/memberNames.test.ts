@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { REST } from "@discordjs/rest";
 import { Routes } from "discord-api-types/v10";
-import { clearMemberNames, MaxNameLookups, memberNames, NameCacheMs } from "../../src/util/memberNames.js";
+import { clearMemberNames, MaxNameLookups, memberNames, NameCacheMs } from "../../src/util/memberNames.ts";
 
 describe("memberNames", () => {
   beforeEach(() => clearMemberNames());

@@ -1,4 +1,4 @@
-import type { IDiscordCommand } from "./discordCommand.interfaces.js";
+import type { IDiscordCommand } from "./discordCommand.interfaces.ts";
 import { SlashCommandBuilder, type SlashCommandOptionsOnlyBuilder } from "@discordjs/builders";
 import {
   type APIChatInputApplicationCommandInteraction,
@@ -12,9 +12,9 @@ import {
   generateOptionMissingErrorResponse,
   getOptionValue,
   getUserOptionValue,
-} from "../../util/interactionHelpers.js";
-import { AllTime, type PlayerStats, type PlayerStatsStorage, periodsFor } from "../../util/playerStatsStorage.js";
-import { Achievements } from "../achievements.js";
+} from "../../util/interactionHelpers.ts";
+import { AllTime, type PlayerStats, type PlayerStatsStorage, periodsFor } from "../../util/playerStatsStorage.ts";
+import { Achievements } from "../achievements.ts";
 
 /** The leaderboard periods players can pick. */
 export const LeaderboardPeriod = { AllTime: "all", Month: "month", Week: "week" } as const;

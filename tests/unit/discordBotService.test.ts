@@ -1,25 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DiscordBotService, isPlayerInteraction } from "../../src/handlers/discordBotService.js";
-import { QuizMasterRoleName, type QuizMasterAccess } from "../../src/util/quizMasterAccess.js";
-import type { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.js";
+import { DiscordBotService, isPlayerInteraction } from "../../src/handlers/discordBotService.ts";
+import { QuizMasterRoleName, type QuizMasterAccess } from "../../src/util/quizMasterAccess.ts";
+import type { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.ts";
 import {
   createEphemeralResponse,
   generateErrorResponse,
-} from "../../src/util/interactionHelpers.js";
+} from "../../src/util/interactionHelpers.ts";
 import {
-  APIInteraction,
-  APIRole,
+  type APIInteraction,
+  type APIRole,
   InteractionType,
   Routes,
 } from "discord-api-types/v10";
-import { GuildStorage } from "../../src/util/guildStorage.js";
-import { CommandManager } from "../../src/handlers/actions/commandManager.js";
-import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.js";
-import { MockQuizManager } from "./mocks/mockQuizManager.js";
+import { GuildStorage } from "../../src/util/guildStorage.ts";
+import { CommandManager } from "../../src/handlers/actions/commandManager.ts";
+import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.ts";
+import { MockQuizManager } from "./mocks/mockQuizManager.ts";
 import { REST } from "@discordjs/rest";
 
 vi.mock("@discordjs/rest");
-vi.mock("../../src/util/interactionHelpers.js");
+vi.mock("../../src/util/interactionHelpers.ts");
 
 describe("DiscordBotService", () => {
   let guildStorage: GuildStorage;

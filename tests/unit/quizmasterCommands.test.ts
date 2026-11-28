@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApplicationCommandOptionType } from "discord-api-types/v10";
-import { SkipRoundCommand } from "../../src/handlers/actions/skipRoundCommand.js";
-import { SetQuizMasterRoleCommand } from "../../src/handlers/actions/setQuizMasterRoleCommand.js";
+import { SkipRoundCommand } from "../../src/handlers/actions/skipRoundCommand.ts";
+import { SetQuizMasterRoleCommand } from "../../src/handlers/actions/setQuizMasterRoleCommand.ts";
 import {
   createEphemeralResponse,
   generateErrorResponse,
   generateOptionMissingErrorResponse,
   getIntegerOptionValue,
   getRoleOptionValue,
-} from "../../src/util/interactionHelpers.js";
+} from "../../src/util/interactionHelpers.ts";
 
 /** Builds a slash command interaction; pass `null` for an interaction outside a guild. */
 const interaction = (options: unknown[] = [], guildId: string | null = "guild") =>

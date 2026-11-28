@@ -1,7 +1,7 @@
 import { REST } from "@discordjs/rest";
 import { ModalBuilder } from "@discordjs/builders";
-import type { IQuestionStorage } from "../util/IQuestionStorage.interfaces.js";
-import { createQuizState, type QuizRound, type QuizState } from "./quizState.interfaces.js";
+import type { IQuestionStorage } from "../util/IQuestionStorage.interfaces.ts";
+import { createQuizState, type QuizRound, type QuizState } from "./quizState.interfaces.ts";
 import {
   type APIInteraction,
   type APIInteractionResponse,
@@ -9,21 +9,21 @@ import {
   InteractionType,
   TextInputStyle,
 } from "discord-api-types/v10";
-import { createEphemeralResponse, getComponentValue, isNullOrWhitespace } from "../util/interactionHelpers.js";
-import { createLabeledTextInput } from "../util/commandHelpers.js";
-import type { GuildQuizConfigStorage } from "../util/guildQuizConfigStorage.js";
+import { createEphemeralResponse, getComponentValue, isNullOrWhitespace } from "../util/interactionHelpers.ts";
+import { createLabeledTextInput } from "../util/commandHelpers.ts";
+import type { GuildQuizConfigStorage } from "../util/guildQuizConfigStorage.ts";
 import {
   defaultQuizConfig,
   type InterQuestionMessage,
   QuizAdvanceMode,
   type QuizFormat,
   type ScoringRules,
-} from "../quizConfig.interfaces.js";
-import type { Question } from "../question.interfaces.js";
-import { buildRounds, parseQuestionSelection, prepareAnswers } from "./quizRounds.js";
-import type { AnswerEvent } from "./answerEvent.interfaces.js";
-import type { LiveStatus } from "./quizProgress.js";
-import { resolveLocale, t } from "./i18n.js";
+} from "../quizConfig.interfaces.ts";
+import type { Question } from "../question.interfaces.ts";
+import { buildRounds, parseQuestionSelection, prepareAnswers } from "./quizRounds.ts";
+import type { AnswerEvent } from "./answerEvent.interfaces.ts";
+import type { LiveStatus } from "./quizProgress.ts";
+import { resolveLocale, t } from "./i18n.ts";
 
 /** What the quizmaster asked for when starting a quiz. */
 export interface StartQuizOptions {

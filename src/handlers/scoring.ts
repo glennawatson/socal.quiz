@@ -1,5 +1,5 @@
-import { type Question, QuestionType } from "../question.interfaces.js";
-import type { ScoringRules } from "../quizConfig.interfaces.js";
+import { type Question, QuestionType } from "../question.interfaces.ts";
+import type { ScoringRules } from "../quizConfig.interfaces.ts";
 
 /** Points for a correct answer before multipliers and bonuses. */
 export const BasePoints = 100;

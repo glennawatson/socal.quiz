@@ -6,7 +6,7 @@ vi.mock("durable-functions", () => ({
   getClient: vi.fn(),
 }));
 
-vi.mock("../../src/util/config.js", () => ({
+vi.mock("../../src/util/config.ts", () => ({
   Config: {
     initialize: vi.fn(),
     rest: { patch: vi.fn() },
@@ -14,13 +14,13 @@ vi.mock("../../src/util/config.js", () => ({
   },
 }));
 
-import { deferredReply, shouldDefer, toFollowUp } from "../../src/handlers/deferredInteractions.js";
+import { deferredReply, shouldDefer, toFollowUp } from "../../src/handlers/deferredInteractions.ts";
 import {
   DeferredInteractionOrchestrator,
   RunDeferredInteraction,
-} from "../../src/functions/DeferredInteractionOrchestrator.js";
-import { Config } from "../../src/util/config.js";
-import { createEphemeralResponse } from "../../src/util/interactionHelpers.js";
+} from "../../src/functions/DeferredInteractionOrchestrator.ts";
+import { Config } from "../../src/util/config.ts";
+import { createEphemeralResponse } from "../../src/util/interactionHelpers.ts";
 
 const command = (name: string, type = InteractionType.ApplicationCommand) =>
   ({ type, application_id: "app", token: "tok", data: { name } }) as never;

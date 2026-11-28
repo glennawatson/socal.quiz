@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addScores, formatPoints, rankScores, topThree } from "../../src/handlers/scoreboard.js";
+import { addScores, formatPoints, rankScores, topThree } from "../../src/handlers/scoreboard.ts";
 
 describe("scoreboard", () => {
   it("ranks highest first and gives tied scores the same rank", () => {

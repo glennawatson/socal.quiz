@@ -1,4 +1,4 @@
-import type { IDiscordCommand } from "./discordCommand.interfaces.js";
+import type { IDiscordCommand } from "./discordCommand.interfaces.ts";
 import { SlashCommandBuilder, type SlashCommandOptionsOnlyBuilder } from "@discordjs/builders";
 import type { APIChatInputApplicationCommandInteraction, APIInteractionResponse } from "discord-api-types/v10";
 import {
@@ -6,9 +6,9 @@ import {
   generateErrorResponse,
   generateOptionMissingErrorResponse,
   getIntegerOptionValue,
-} from "../../util/interactionHelpers.js";
-import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.js";
-import type { QuizManagerBase } from "../quizManagerBase.js";
+} from "../../util/interactionHelpers.ts";
+import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.ts";
+import type { QuizManagerBase } from "../quizManagerBase.ts";
 
 /**
  * Runs a quizmaster control on the quiz in the command's channel.

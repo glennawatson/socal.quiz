@@ -1,11 +1,11 @@
-import { QuizState } from "@src/handlers/quizState.interfaces.js";
+import { type QuizState } from "../../../src/handlers/quizState.interfaces.ts";
 import { REST } from "@discordjs/rest";
-import { MockQuizQuestionStorage } from "./mockQuizQuestionStorage.js";
-import { QuizManagerBase } from "@src/handlers/quizManagerBase.js";
-import { GuildQuizConfigStorage } from "@src/util/guildQuizConfigStorage.js";
-import type { AnswerEvent } from "@src/handlers/answerEvent.interfaces.js";
-import type { LiveStatus } from "@src/handlers/quizProgress.js";
-import { defaultQuizConfig } from "../../../shared/quizConfig.interfaces.js";
+import { MockQuizQuestionStorage } from "./mockQuizQuestionStorage.ts";
+import { QuizManagerBase } from "../../../src/handlers/quizManagerBase.ts";
+import { GuildQuizConfigStorage } from "../../../src/util/guildQuizConfigStorage.ts";
+import type { AnswerEvent } from "../../../src/handlers/answerEvent.interfaces.ts";
+import type { LiveStatus } from "../../../src/handlers/quizProgress.ts";
+import { defaultQuizConfig } from "../../../shared/quizConfig.interfaces.ts";
 
 export class MockQuizManager extends QuizManagerBase {
   public async runQuiz(_quiz: QuizState): Promise<void> {}

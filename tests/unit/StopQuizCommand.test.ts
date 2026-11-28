@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { StopQuizCommand } from "../../src/handlers/actions/stopQuizCommand.js";
+import { StopQuizCommand } from "../../src/handlers/actions/stopQuizCommand.ts";
 import {
-  APIChatInputApplicationCommandInteraction,
+  type APIChatInputApplicationCommandInteraction,
   ApplicationCommandType,
   ChannelType,
   InteractionType,
@@ -11,9 +11,9 @@ import {
   createEphemeralResponse,
   generateErrorResponse,
   generateOptionMissingErrorResponse,
-} from "../../src/util/interactionHelpers.js";
-import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.js";
-import { MockQuizManager } from "./mocks/mockQuizManager.js";
+} from "../../src/util/interactionHelpers.ts";
+import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.ts";
+import { MockQuizManager } from "./mocks/mockQuizManager.ts";
 
 describe("StopQuizCommand", () => {
   let stopQuizCommand: StopQuizCommand;

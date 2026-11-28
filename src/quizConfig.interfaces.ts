@@ -5,5 +5,5 @@ export type {
   QuizRoundConfig,
   QuizSchedule,
   ScoringRules,
-} from "../shared/quizConfig.interfaces.js";
-export { QuizAdvanceMode, QuizFormat, defaultQuizConfig } from "../shared/quizConfig.interfaces.js";
+} from "../shared/quizConfig.interfaces.ts";
+export { QuizAdvanceMode, QuizFormat, defaultQuizConfig } from "../shared/quizConfig.interfaces.ts";

@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QuestionStorage } from "../../src/util/questionStorage.js";
-import { odata, TableClient, TableEntity, TableTransaction } from "@azure/data-tables";
-import { QuestionBank } from "../../src/questionBank.interfaces.js";
+import { QuestionStorage } from "../../src/util/questionStorage.ts";
+import { odata, TableClient, type TableEntity, TableTransaction } from "@azure/data-tables";
+import { type QuestionBank } from "../../src/questionBank.interfaces.ts";
 import { fileTypeFromBuffer } from "file-type";
 import { BlobServiceClient } from "@azure/storage-blob";
-import { QuizImageStorage } from "../../src/util/quizImageStorage.js";
-import { ImageType } from "../../src/util/IQuestionStorage.interfaces.js";
+import { QuizImageStorage } from "../../src/util/quizImageStorage.ts";
+import { ImageType } from "../../src/util/IQuestionStorage.interfaces.ts";
 
 vi.mock("@azure/data-tables", () => ({
   TableClient: {
@@ -51,7 +51,7 @@ vi.mock("file-type", () => ({
   fileTypeFromBuffer: vi.fn(),
 }));
 
-vi.mock("../../src/util/errorHelpers", () => ({
+vi.mock("../../src/util/errorHelpers.ts", () => ({
   throwError: vi.fn((msg) => {
     throw new Error(msg);
   }),

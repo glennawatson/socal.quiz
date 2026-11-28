@@ -106,7 +106,7 @@ Quizmasters sign in with Discord. The website is for running the game behind the
 
 ## Prerequisites
 
-- Node.js v22 (see `.nvmrc`; use `nvm use` to activate)
+- Node.js 24 (see `.nvmrc`)
 - Azure account (Azure Functions + Azure Storage)
 - Discord application with bot token and slash commands configured
 
@@ -115,14 +115,13 @@ Quizmasters sign in with Discord. The website is for running the game behind the
 ### Install dependencies
 
 ```bash
-nvm use
 npm install
 cd web_client && npm install
 ```
 
 ### Environment variables
 
-Create a `.env` file in the root directory:
+Azure Functions reads these from the `Values` section of `local.settings.json` (gitignored) when run locally:
 
 ```env
 DISCORD_BOT_TOKEN=<your_discord_bot_token>
@@ -136,8 +135,6 @@ CLIENT_ID=<oauth_client_id>
 CLIENT_SECRET=<oauth_client_secret>
 REDIRECT_URI=<oauth_redirect_uri>
 ```
-
-For local development, Azure Functions also uses `local.settings.json` (gitignored).
 
 ### Run locally
 
@@ -165,6 +162,7 @@ npm run build
 
 ```bash
 npm test             # Run tests
+npm run typecheck    # Type-check the backend and the tests
 npm run coverage     # Run tests with coverage
 ```
 

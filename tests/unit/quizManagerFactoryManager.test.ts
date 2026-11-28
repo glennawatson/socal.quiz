@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, expect, vi } from "vitest";
-import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.js";
-import { MockQuizManager } from "./mocks/mockQuizManager.js";
+import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.ts";
+import { MockQuizManager } from "./mocks/mockQuizManager.ts";
 
 describe("QuizManagerFactoryManager", () => {
   let factory: ReturnType<typeof vi.fn<() => MockQuizManager>>;

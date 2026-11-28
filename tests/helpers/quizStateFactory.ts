@@ -1,5 +1,5 @@
-import { createQuizState, type QuizState } from "../../src/handlers/quizState.interfaces.js";
-import { defaultQuizConfig } from "../../src/quizConfig.interfaces.js";
+import { createQuizState, type QuizState } from "../../src/handlers/quizState.interfaces.ts";
+import { defaultQuizConfig } from "../../src/quizConfig.interfaces.ts";
 
 /**
  * Creates a quiz state for tests, with defaults for everything not given.

@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createEphemeralResponse } from "../../src/util/interactionHelpers.js";
-import InteractionGenerator from "../helpers/InteractionGenerator.js";
+import { createEphemeralResponse } from "../../src/util/interactionHelpers.ts";
+import InteractionGenerator from "../helpers/InteractionGenerator.ts";
 import {
-  APIChatInputApplicationCommandInteraction,
-  APIModalInteractionResponse,
-  APIModalSubmitInteraction,
+  type APIChatInputApplicationCommandInteraction,
+  type APIModalInteractionResponse,
+  type APIModalSubmitInteraction,
   ComponentType,
 } from "discord-api-types/v10";
 import { RestError } from "@azure/data-tables";
-import { IQuestionStorage } from "../../src/util/IQuestionStorage.interfaces.js";
-import { AddQuestionToBankCommand } from "../../src/handlers/actions/addQuestionToBankCommand.js";
-import { Answer } from "../../src/answer.interfaces.js";
+import { type IQuestionStorage } from "../../src/util/IQuestionStorage.interfaces.ts";
+import { AddQuestionToBankCommand } from "../../src/handlers/actions/addQuestionToBankCommand.ts";
+import { type Answer } from "../../src/answer.interfaces.ts";
 
 describe("AddQuestionToBankCommand", () => {
   let questionStorage: IQuestionStorage;
@@ -51,7 +51,7 @@ describe("AddQuestionToBankCommand", () => {
           0,
       );
 
-      interaction.guild_id = undefined;
+      delete interaction.guild_id;
 
       const response = await addQuestionToBankCommand.execute(interaction);
 
@@ -162,7 +162,7 @@ describe("AddQuestionToBankCommand", () => {
               2,
           );
 
-      interaction.guild_id = undefined;
+      delete interaction.guild_id;
 
       const response = await addQuestionToBankCommand.handleModalSubmit(interaction);
 

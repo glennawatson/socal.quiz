@@ -1,9 +1,9 @@
-import { type Question, QuestionType } from "../question.interfaces.js";
-import { QuizFormat } from "../quizConfig.interfaces.js";
-import type { AnswerEvent } from "./answerEvent.interfaces.js";
-import { addScores, rankScores } from "./scoreboard.js";
-import { scoreQuestion } from "./scoring.js";
-import { displayedAnswers, getCurrentQuestion, type QuizState } from "./quizState.interfaces.js";
+import { type Question, QuestionType } from "../question.interfaces.ts";
+import { QuizFormat } from "../quizConfig.interfaces.ts";
+import type { AnswerEvent } from "./answerEvent.interfaces.ts";
+import { addScores, rankScores } from "./scoreboard.ts";
+import { scoreQuestion } from "./scoring.ts";
+import { displayedAnswers, getCurrentQuestion, type QuizState } from "./quizState.interfaces.ts";
 
 /** What happened to an incoming player event. */
 export type RecordOutcome = "answer" | "hint" | "ignored";

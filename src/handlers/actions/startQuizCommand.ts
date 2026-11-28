@@ -1,4 +1,4 @@
-import type { IDiscordCommand } from "./discordCommand.interfaces.js";
+import type { IDiscordCommand } from "./discordCommand.interfaces.ts";
 import type {
   APIChatInputApplicationCommandInteraction,
   APIInteractionResponse,
@@ -9,10 +9,10 @@ import {
   getBooleanOptionValue,
   getIntegerOptionValue,
   getOptionValue,
-} from "../../util/interactionHelpers.js";
+} from "../../util/interactionHelpers.ts";
 import { SlashCommandBuilder, type SlashCommandOptionsOnlyBuilder } from "@discordjs/builders";
-import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.js";
-import { QuizAdvanceMode } from "../../quizConfig.interfaces.js";
+import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.ts";
+import { QuizAdvanceMode } from "../../quizConfig.interfaces.ts";
 
 /** Handles the /start_quiz slash command, which starts a game from a question bank. */
 export class StartQuizCommand implements IDiscordCommand {

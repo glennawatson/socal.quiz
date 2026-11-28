@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  APIChatInputApplicationCommandInteraction,
+  type APIChatInputApplicationCommandInteraction,
   ApplicationCommandOptionType,
   ApplicationCommandType,
   ChannelType,
   GuildMemberFlags,
   Locale,
 } from "discord-api-types/v10";
-import { QuestionStorage } from "../../src/util/questionStorage.js";
-import { DeleteQuestionBankCommand } from "../../src/handlers/actions/deleteQuestionBankCommand.js";
+import { QuestionStorage } from "../../src/util/questionStorage.ts";
+import { DeleteQuestionBankCommand } from "../../src/handlers/actions/deleteQuestionBankCommand.ts";
 import {
   createEphemeralResponse,
   generateErrorResponse,
   generateOptionMissingErrorResponse,
-} from "../../src/util/interactionHelpers.js";
+} from "../../src/util/interactionHelpers.ts";
 
 describe("DeleteQuestionBankCommand", () => {
   let questionStorageMock: QuestionStorage;
@@ -39,7 +39,7 @@ describe("DeleteQuestionBankCommand", () => {
   describe("execute", () => {
     it("should return a error if guild id is null", async () => {
       const interaction = generateBankOptions("123", "sampleBank");
-      interaction.guild_id = undefined;
+      delete interaction.guild_id;
 
       const response = await deleteQuestionBankCommand.execute(interaction);
 

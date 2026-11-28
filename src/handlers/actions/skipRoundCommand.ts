@@ -1,4 +1,4 @@
-import type { IDiscordCommand } from "./discordCommand.interfaces.js";
+import type { IDiscordCommand } from "./discordCommand.interfaces.ts";
 import { SlashCommandBuilder, type SlashCommandOptionsOnlyBuilder } from "@discordjs/builders";
 import type {
   APIChatInputApplicationCommandInteraction,
@@ -8,8 +8,8 @@ import {
   createEphemeralResponse,
   generateErrorResponse,
   generateOptionMissingErrorResponse,
-} from "../../util/interactionHelpers.js";
-import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.js";
+} from "../../util/interactionHelpers.ts";
+import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.ts";
 
 /** Handles the /skip_round slash command, which ends the current round and shows its results. */
 export class SkipRoundCommand implements IDiscordCommand {

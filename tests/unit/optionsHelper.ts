@@ -1,9 +1,10 @@
 import {
-  APIChatInputApplicationCommandInteraction,
+  type APIChatInputApplicationCommandInteraction,
   ApplicationCommandOptionType,
   ApplicationCommandType,
   ChannelType,
   InteractionType,
+  Locale,
 } from "discord-api-types/v10";
 
 export function generateBankOptions(
@@ -11,7 +12,8 @@ export function generateBankOptions(
   bankName: string,
 ) {
   const interaction: APIChatInputApplicationCommandInteraction = {
-    guild_id: guildId,
+    ...(guildId === undefined ? {} : { guild_id: guildId }),
+    attachment_size_limit: 10 * 1024 * 1024,
     channel_id: "channel-id",
     channel: { id: "channel-id", type: ChannelType.GuildVoice },
     id: "next_question",
@@ -20,7 +22,7 @@ export function generateBankOptions(
     token: "",
     version: 1,
     app_permissions: "",
-    locale: "en-US",
+    locale: Locale.EnglishUS,
     entitlements: [],
     authorizing_integration_owners: {},
     data: {

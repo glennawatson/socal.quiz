@@ -1,6 +1,6 @@
 import { odata, TableClient, type TableEntity } from "@azure/data-tables";
-import { fromJsonProperties, toJsonProperties } from "./tableJson.js";
-import type { GameRecord, QuestionStatView } from "../../shared/history.interfaces.js";
+import { fromJsonProperties, toJsonProperties } from "./tableJson.ts";
+import type { GameRecord, QuestionStatView } from "../../shared/history.interfaces.ts";
 
 interface GameColumns {
   gameId: string;
@@ -43,7 +43,8 @@ export class GameHistoryStorage {
    */
   public async add(record: GameRecord): Promise<void> {
     // Row keys sort ascending, so an inverted timestamp lists the newest game first.
-    const rowKey = `${String(9_999_999_999_999 - Date.parse(record.endedAt)).padStart(13, "0")}-${record.gameId}`;
+    const endedMs = Date.parse(record.endedAt);
+    const rowKey = `${String(9_999_999_999_999 - endedMs).padStart(13, "0")}-${record.gameId}`;
     await this.client.upsertEntity(
       {
         partitionKey: record.guildId,

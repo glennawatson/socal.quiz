@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
-import { composeAnswerGrid } from "../../src/util/answerImageComposer.js";
-import type { Answer } from "../../src/answer.interfaces.js";
-import type { QuizImageStorage } from "../../src/util/quizImageStorage.js";
+import { composeAnswerGrid } from "../../src/util/answerImageComposer.ts";
+import type { Answer } from "../../src/answer.interfaces.ts";
+import type { QuizImageStorage } from "../../src/util/quizImageStorage.ts";
 
 const sharpInstanceMock = {
   resize: vi.fn().mockReturnThis(),
@@ -105,7 +105,7 @@ describe("composeAnswerGrid", () => {
     expect(imageStorageMock.getAnswerImagePresignedUrl).toHaveBeenCalledWith("q1", "a3");
 
     // Should have composites: 3 images + 3 labels = 6
-    const compositeCall = sharpCreateMock.composite.mock.calls[0][0];
+    const compositeCall = sharpCreateMock.composite.mock.calls[0]?.[0];
     expect(compositeCall).toHaveLength(6);
   });
 
@@ -120,7 +120,7 @@ describe("composeAnswerGrid", () => {
 
     await composeAnswerGrid(answers, "q1", imageStorageMock);
 
-    const compositeCall = sharpCreateMock.composite.mock.calls[0][0];
+    const compositeCall = sharpCreateMock.composite.mock.calls[0]?.[0];
     // 2 images + 2 labels = 4 composites
     expect(compositeCall).toHaveLength(4);
 
@@ -171,7 +171,7 @@ describe("composeAnswerGrid", () => {
 
     await composeAnswerGrid(answers, "q1", imageStorageMock);
 
-    const compositeCall = sharpCreateMock.composite.mock.calls[0][0];
+    const compositeCall = sharpCreateMock.composite.mock.calls[0]?.[0];
 
     // Image composites at indices 0, 2, 4
     // First image: col=0, row=0 -> left=0, top=0

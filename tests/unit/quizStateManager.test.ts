@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { REST } from "@discordjs/rest";
 import { Routes } from "discord-api-types/v10";
-import { QuizState } from "../../src/handlers/quizState.interfaces.js";
-import { Question } from "../../src/question.interfaces.js";
+import { type QuizState } from "../../src/handlers/quizState.interfaces.ts";
+import { type Question } from "../../src/question.interfaces.ts";
 import {
   closeQuestion,
   postInterQuestionMessage,
@@ -14,7 +14,7 @@ import {
   showFinalResults,
   showRoundResults,
   updateQuestionStatus,
-} from "../../src/handlers/quizStateManager.js";
+} from "../../src/handlers/quizStateManager.ts";
 import {
   buildFinalResultsMessage,
   buildQuestionMessage,
@@ -22,12 +22,12 @@ import {
   buildRoundStartMessage,
   buildSummaryMessage,
   buildTieBreakMessage,
-} from "../../src/handlers/quizMessages.js";
-import { QuizImageStorage } from "../../src/util/quizImageStorage.js";
-import { makeQuizState } from "../helpers/quizStateFactory.js";
+} from "../../src/handlers/quizMessages.ts";
+import { QuizImageStorage } from "../../src/util/quizImageStorage.ts";
+import { makeQuizState } from "../helpers/quizStateFactory.ts";
 
-vi.mock("../../src/util/quizImageStorage.js");
-vi.mock("../../src/util/answerImageComposer.js", () => ({
+vi.mock("../../src/util/quizImageStorage.ts");
+vi.mock("../../src/util/answerImageComposer.ts", () => ({
   composeAnswerGrid: vi.fn(),
 }));
 
@@ -208,7 +208,7 @@ describe("quizStateManager", () => {
     };
 
     it("composes the answer pictures into one grid", async () => {
-      const { composeAnswerGrid } = await import("../../src/util/answerImageComposer.js");
+      const { composeAnswerGrid } = await import("../../src/util/answerImageComposer.ts");
       const gridBuffer = Buffer.from("grid-image-data");
       vi.mocked(composeAnswerGrid).mockResolvedValue(gridBuffer);
       imageStorage.uploadImageBuffer = vi.fn().mockResolvedValue(undefined);
@@ -223,7 +223,7 @@ describe("quizStateManager", () => {
     });
 
     it("still posts the question when the grid fails", async () => {
-      const { composeAnswerGrid } = await import("../../src/util/answerImageComposer.js");
+      const { composeAnswerGrid } = await import("../../src/util/answerImageComposer.ts");
       vi.mocked(composeAnswerGrid).mockRejectedValue(new Error("Grid composition failed"));
       const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 

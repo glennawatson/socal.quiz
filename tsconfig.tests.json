@@ -1,15 +1,14 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "paths": {
-      "@src/*": ["src/*"]
-    },
-    // Tests may have unused vars for mocks
+    "noEmit": true,
+    // Mocks often leave parameters unused.
     "noUnusedLocals": false,
     "noUnusedParameters": false,
-    // Tests don't need declaration output
     "declaration": false,
     "declarationMap": false
   },
-  "include": ["tests/**/*.test.ts", "tests/**/*.spec.ts"]
+  "include": ["src/**/*.ts", "shared/**/*.ts", "tests/**/*.ts"],
+  // The base config excludes the tests folder; this config exists to check it.
+  "exclude": []
 }

@@ -1,24 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HttpRequest, InvocationContext } from "@azure/functions";
 import {
-  APIApplicationCommandInteraction,
-  APIPingInteraction,
+  type APIApplicationCommandInteraction,
+  type APIPingInteraction,
   ApplicationCommandType,
   ChannelType,
   InteractionResponseType,
   InteractionType,
   Locale,
 } from "discord-api-types/v10";
-import { interactions } from "../../src/functions/lambdaHttpTrigger.js";
-import { Config } from "../../src/util/config.js";
-import { QuestionStorage } from "../../src/util/questionStorage.js";
-import { GuildStorage } from "../../src/util/guildStorage.js";
-import { DiscordBotService } from "../../src/handlers/discordBotService.js";
+import { interactions } from "../../src/functions/lambdaHttpTrigger.ts";
+import { Config } from "../../src/util/config.ts";
+import { QuestionStorage } from "../../src/util/questionStorage.ts";
+import { GuildStorage } from "../../src/util/guildStorage.ts";
+import { DiscordBotService } from "../../src/handlers/discordBotService.ts";
 import { TableClient } from "@azure/data-tables";
 import { verify } from "discord-verify";
-import { QuizImageStorage } from "../../src/util/quizImageStorage.js";
-import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.js";
-import { MockQuizManager } from "./mocks/mockQuizManager.js";
+import { QuizImageStorage } from "../../src/util/quizImageStorage.ts";
+import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.ts";
+import { MockQuizManager } from "./mocks/mockQuizManager.ts";
 import { getClient } from "durable-functions";
 
 // Mock implementations
@@ -277,14 +277,7 @@ describe("interactions function", () => {
               pinned: false,
               webhook_id: "webhook-id",
               type: 0,
-              activity: undefined,
-              application: undefined,
               application_id: "application-id",
-              message_reference: undefined,
-              flags: undefined,
-              referenced_message: undefined,
-              interaction: undefined,
-              thread: undefined,
               components: [],
               sticker_items: [],
             },

@@ -1,10 +1,10 @@
 import { describe, it, beforeEach, expect, vi } from "vitest";
 import { REST } from "@discordjs/rest";
-import { DurableQuizManager, generateInstanceId } from "../../src/handlers/durableQuizManager.js";
-import { IQuestionStorage } from "../../src/util/IQuestionStorage.interfaces.js";
+import { DurableQuizManager, generateInstanceId } from "../../src/handlers/durableQuizManager.ts";
+import { type IQuestionStorage } from "../../src/util/IQuestionStorage.interfaces.ts";
 import { DurableClient } from "durable-functions";
-import { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.js";
-import { makeQuizState } from "../helpers/quizStateFactory.js";
+import { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.ts";
+import { makeQuizState } from "../helpers/quizStateFactory.ts";
 
 describe("DurableQuizManager", () => {
   let durableQuizManager: DurableQuizManager;

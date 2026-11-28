@@ -10,11 +10,11 @@ import {
   type RESTPostAPIChannelMessageJSONBody,
   SeparatorSpacingSize,
 } from "discord-api-types/v10";
-import { type Question, QuestionType } from "../question.interfaces.js";
-import { displayedAnswers, type QuizRound, type QuizState, type RecordedAnswer, type Scoreboard } from "./quizState.interfaces.js";
-import { rankScores, topThree } from "./scoreboard.js";
-import { parseOrderGuess } from "./scoring.js";
-import { joinNames, points, t } from "./i18n.js";
+import { type Question, QuestionType } from "../question.interfaces.ts";
+import { displayedAnswers, type QuizRound, type QuizState, type RecordedAnswer, type Scoreboard } from "./quizState.interfaces.ts";
+import { rankScores, topThree } from "./scoreboard.ts";
+import { parseOrderGuess } from "./scoring.ts";
+import { joinNames, points, t } from "./i18n.ts";
 
 /** Accent colours for the quiz's messages. */
 const Colour = {
@@ -38,6 +38,12 @@ const ButtonsPerRow = 5;
 
 /** What the question message shows. */
 export type QuestionPhase = "open" | "paused" | "closed";
+
+/** A question post: one embed and rows of buttons. Posting and editing take the same body. */
+export interface QuestionMessageBody {
+  embeds: APIEmbed[];
+  components: APIActionRowComponent<APIButtonComponentWithCustomId>[];
+}
 
 /**
  * The letter for an answer slot.
@@ -360,7 +366,7 @@ export function buildQuestionMessage(
   questionNumber: number,
   phase: QuestionPhase,
   imageUrl: string | undefined,
-): RESTPostAPIChannelMessageJSONBody {
+): QuestionMessageBody {
   const { locale } = quiz;
   const type = question.type ?? QuestionType.Choice;
   const answers = displayedAnswers(quiz, question);

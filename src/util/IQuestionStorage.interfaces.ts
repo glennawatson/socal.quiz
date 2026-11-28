@@ -1,6 +1,6 @@
-import type { Question } from "../question.interfaces.js";
-import type { Answer } from "../answer.interfaces.js";
-import type { QuestionBank } from "../questionBank.interfaces.js";
+import type { Question } from "../question.interfaces.ts";
+import type { Answer } from "../answer.interfaces.ts";
+import type { QuestionBank } from "../questionBank.interfaces.ts";
 
 /**
  * Interface for managing questions in a storage system.

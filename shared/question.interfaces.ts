@@ -1,4 +1,4 @@
-import type { Answer } from "./answer.interfaces.js";
+import type { Answer } from "./answer.interfaces.ts";
 
 /**
  * How a question is answered.

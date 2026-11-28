@@ -1,7 +1,7 @@
 import {
-  APIApplicationCommandInteractionDataStringOption,
-  APIChatInputApplicationCommandInteraction,
-  APIModalSubmitInteraction,
+  type APIApplicationCommandInteractionDataStringOption,
+  type APIChatInputApplicationCommandInteraction,
+  type APIModalSubmitInteraction,
   ApplicationCommandOptionType,
   ApplicationCommandType,
   ChannelType,

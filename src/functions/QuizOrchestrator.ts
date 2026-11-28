@@ -1,8 +1,8 @@
 import { type InvocationContext } from "@azure/functions";
 import * as df from "durable-functions";
 import type { ActivityHandler, OrchestrationContext, OrchestrationHandler, Task, TimerTask } from "durable-functions";
-import { getCurrentQuestion, type QuizState } from "../handlers/quizState.interfaces.js";
-import { Config } from "../util/config.js";
+import { getCurrentQuestion, type QuizState } from "../handlers/quizState.interfaces.ts";
+import { Config } from "../util/config.ts";
 import {
   closeQuestion,
   type PostedQuestion,
@@ -15,11 +15,11 @@ import {
   showFinalResults,
   showRoundResults,
   updateQuestionStatus,
-} from "../handlers/quizStateManager.js";
-import { isAnswerEvent } from "../handlers/answerEvent.interfaces.js";
-import { QuizAdvanceMode } from "../quizConfig.interfaces.js";
-import type { InterQuestionMessage } from "../quizConfig.interfaces.js";
-import { QuizEvent } from "../handlers/quizEvents.js";
+} from "../handlers/quizStateManager.ts";
+import { isAnswerEvent } from "../handlers/answerEvent.interfaces.ts";
+import { QuizAdvanceMode } from "../quizConfig.interfaces.ts";
+import type { InterQuestionMessage } from "../quizConfig.interfaces.ts";
+import { QuizEvent } from "../handlers/quizEvents.ts";
 import {
   finishQuestion,
   finishRound,
@@ -28,9 +28,9 @@ import {
   recordAnswer,
   startQuestion,
   tiedLeaders,
-} from "../handlers/quizProgress.js";
-import { judgeQuestion } from "../handlers/scoring.js";
-import { recordGame } from "../handlers/gameRecorder.js";
+} from "../handlers/quizProgress.ts";
+import { judgeQuestion } from "../handlers/scoring.ts";
+import { recordGame } from "../handlers/gameRecorder.ts";
 
 /** How often the question message's answer count is refreshed while answers come in. */
 export const StatusRefreshMs = 5000;

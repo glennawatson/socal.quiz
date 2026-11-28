@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { RestError, TableClient } from "@azure/data-tables";
-import { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.js";
-import { defaultQuizConfig } from "../../src/quizConfig.interfaces.js";
-import type { GuildQuizConfig } from "../../src/quizConfig.interfaces.js";
+import { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.ts";
+import { defaultQuizConfig } from "../../src/quizConfig.interfaces.ts";
+import type { GuildQuizConfig } from "../../src/quizConfig.interfaces.ts";
 
 vi.mock("@azure/data-tables", async () => {
   const actual =

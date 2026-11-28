@@ -1,4 +1,4 @@
-import type { Question } from "./question.interfaces.js";
+import type { Question } from "./question.interfaces.ts";
 
 /**
  * Represents a named collection of quiz questions belonging to a guild.

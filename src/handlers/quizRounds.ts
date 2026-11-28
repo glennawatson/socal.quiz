@@ -1,6 +1,6 @@
-import { type Question, QuestionType } from "../question.interfaces.js";
-import type { QuizRoundConfig } from "../quizConfig.interfaces.js";
-import type { QuizRound } from "./quizState.interfaces.js";
+import { type Question, QuestionType } from "../question.interfaces.ts";
+import type { QuizRoundConfig } from "../quizConfig.interfaces.ts";
+import type { QuizRound } from "./quizState.interfaces.ts";
 
 /** The result of reading a question selection such as "1,3,5-7". */
 export type QuestionSelectionResult =

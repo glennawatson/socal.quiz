@@ -1,18 +1,18 @@
-import { NextQuestionCommand } from "./nextQuestionCommand.js";
-import { AddQuestionToBankCommand } from "./addQuestionToBankCommand.js";
-import { DeleteQuestionFromBankCommand } from "./deleteQuestionFromBankCommand.js";
-import { StopQuizCommand } from "./stopQuizCommand.js";
-import { StartQuizCommand } from "./startQuizCommand.js";
-import { DeleteQuestionBankCommand } from "./deleteQuestionBankCommand.js";
+import { NextQuestionCommand } from "./nextQuestionCommand.ts";
+import { AddQuestionToBankCommand } from "./addQuestionToBankCommand.ts";
+import { DeleteQuestionFromBankCommand } from "./deleteQuestionFromBankCommand.ts";
+import { StopQuizCommand } from "./stopQuizCommand.ts";
+import { StartQuizCommand } from "./startQuizCommand.ts";
+import { DeleteQuestionBankCommand } from "./deleteQuestionBankCommand.ts";
 import type {
   IComponentHandlerCommand,
   IDiscordCommand,
   IModalHandlerCommand,
-} from "./discordCommand.interfaces.js";
-import { ExtendTimeCommand, PauseQuizCommand, ResumeQuizCommand } from "./quizControlCommands.js";
-import { LeaderboardCommand, StatsCommand } from "./leaderboardCommands.js";
-import { PracticeCommand } from "./practiceCommand.js";
-import type { PlayerStatsStorage } from "../../util/playerStatsStorage.js";
+} from "./discordCommand.interfaces.ts";
+import { ExtendTimeCommand, PauseQuizCommand, ResumeQuizCommand } from "./quizControlCommands.ts";
+import { LeaderboardCommand, StatsCommand } from "./leaderboardCommands.ts";
+import { PracticeCommand } from "./practiceCommand.ts";
+import type { PlayerStatsStorage } from "../../util/playerStatsStorage.ts";
 import {
   type APIInteraction,
   type APIInteractionResponse,
@@ -23,14 +23,14 @@ import {
 } from "discord-api-types/v10";
 import { isChatInputApplicationCommandInteraction } from "discord-api-types/utils";
 import { REST } from "@discordjs/rest";
-import { createEphemeralResponse } from "../../util/interactionHelpers.js";
-import { EditQuestionCommand } from "./editQuestionCommand.js";
-import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.js";
-import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.js";
-import { canManageGuild, type QuizMasterAccess } from "../../util/quizMasterAccess.js";
-import type { GuildQuizConfigStorage } from "../../util/guildQuizConfigStorage.js";
-import { SkipRoundCommand } from "./skipRoundCommand.js";
-import { SetQuizMasterRoleCommand } from "./setQuizMasterRoleCommand.js";
+import { createEphemeralResponse } from "../../util/interactionHelpers.ts";
+import { EditQuestionCommand } from "./editQuestionCommand.ts";
+import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.ts";
+import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.ts";
+import { canManageGuild, type QuizMasterAccess } from "../../util/quizMasterAccess.ts";
+import type { GuildQuizConfigStorage } from "../../util/guildQuizConfigStorage.ts";
+import { SkipRoundCommand } from "./skipRoundCommand.ts";
+import { SetQuizMasterRoleCommand } from "./setQuizMasterRoleCommand.ts";
 
 /** Registers and routes Discord slash commands and modal submissions, enforcing quizmaster permissions. */
 export class CommandManager {
