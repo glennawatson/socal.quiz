@@ -257,6 +257,20 @@ describe("quizMessages", () => {
       expect(body.allowed_mentions).toEqual({ parse: [] });
     });
 
+    it("names who lost a life and who scored first in fastest finger", () => {
+      const lives = makeQuizState({ format: "threeLives", correctUsersForQuestion: ["u1"], lastLostLife: ["u2"] });
+      expect(buildSummaryMessage(lives, choice, 1, undefined).embeds![0]!.description).toContain("Lost a life: <@u2>");
+
+      const fastest = makeQuizState({
+        format: "fastestFinger",
+        correctUsersForQuestion: ["slow", "fast"],
+        lastPoints: { slow: 0, fast: 100 },
+      });
+      expect(buildSummaryMessage(fastest, choice, 1, undefined).embeds![0]!.description).toContain(
+        "⚡ Fastest right answer: <@fast>",
+      );
+    });
+
     it("names the tie-break winner", () => {
       const body = buildSummaryMessage(makeQuizState({ tieBreakWinner: "u9" }), choice, 1, undefined);
       expect(body.embeds![0]!.description).toContain("<@u9> wins the quiz!");

@@ -36,6 +36,8 @@ export interface StartQuizOptions {
   bankName: string;
   /** Overrides the configured advance mode. */
   advanceMode?: QuizAdvanceMode | undefined;
+  /** Overrides the configured game format. */
+  format?: QuizFormat | undefined;
   /** 1-based question numbers and ranges to play as one round, such as "1,3,5-7". */
   questionSelection?: string | undefined;
   /** A single 1-based round number to play. */
@@ -243,7 +245,7 @@ export abstract class QuizManagerBase {
       summaryDurationMs: config.summaryDurationMs,
       interQuestionMessages: config.interQuestionMessages,
       rules: config.scoring,
-      format: config.format,
+      format: options.format ?? config.format,
       teamRoleIds: config.teamRoleIds,
       locale: resolveLocale(config.locale ?? options.locale),
     });

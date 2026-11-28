@@ -31,6 +31,7 @@ import { canManageGuild, type QuizMasterAccess } from "../../util/quizMasterAcce
 import type { GuildQuizConfigStorage } from "../../util/guildQuizConfigStorage.ts";
 import { SkipRoundCommand } from "./skipRoundCommand.ts";
 import { SetQuizMasterRoleCommand } from "./setQuizMasterRoleCommand.ts";
+import { WebEditorCommand } from "./webEditorCommand.ts";
 
 /** Registers and routes Discord slash commands and modal submissions, enforcing quizmaster permissions. */
 export class CommandManager {
@@ -43,6 +44,7 @@ export class CommandManager {
   private readonly quizMasterAccess: QuizMasterAccess;
   private readonly configStorage: GuildQuizConfigStorage;
   private readonly playerStats: PlayerStatsStorage | undefined;
+  private readonly webClientUrl: string | undefined;
 
   /**
    * @param quizStateManager - The factory manager for quiz instances.
@@ -52,6 +54,7 @@ export class CommandManager {
    * @param quizMasterAccess - Decides who counts as a quizmaster.
    * @param configStorage - The guild quiz config, where the quizmaster role is saved.
    * @param playerStats - Player stats, for /leaderboard and /stats.
+   * @param webClientUrl - Where the website is hosted, for /web_editor.
    */
   constructor(
     quizStateManager: QuizManagerFactoryManager,
@@ -61,8 +64,10 @@ export class CommandManager {
     quizMasterAccess: QuizMasterAccess,
     configStorage: GuildQuizConfigStorage,
     playerStats?: PlayerStatsStorage,
+    webClientUrl?: string,
   ) {
     this.playerStats = playerStats;
+    this.webClientUrl = webClientUrl;
     this.quizStateManager = quizStateManager;
     this.questionStorage = questionStorage;
     this.clientId = clientId;
@@ -85,6 +90,7 @@ export class CommandManager {
     "extend_time",
     "pause_quiz",
     "resume_quiz",
+    "web_editor",
   ]);
 
   /** Commands only members with Manage Server may use. */
@@ -243,6 +249,7 @@ export class CommandManager {
     this.registerCommand(new PauseQuizCommand(this.quizStateManager));
     this.registerCommand(new ResumeQuizCommand(this.quizStateManager));
     this.registerCommand(new PracticeCommand(this.questionStorage));
+    this.registerCommand(new WebEditorCommand(this.webClientUrl));
     if (this.playerStats) {
       this.registerCommand(new LeaderboardCommand(this.playerStats));
       this.registerCommand(new StatsCommand(this.playerStats));

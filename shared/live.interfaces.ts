@@ -1,4 +1,4 @@
-import type { QuizAdvanceMode } from "./quizConfig.interfaces.ts";
+import type { QuizAdvanceMode, QuizFormat } from "./quizConfig.interfaces.ts";
 
 /** A control the web panel can send to a running quiz. */
 export type LiveControlAction = "next" | "skipRound" | "extend" | "pause" | "resume" | "stop";
@@ -16,6 +16,8 @@ export interface StartQuizRequest {
   channelId: string;
   bankName: string;
   advanceMode?: QuizAdvanceMode | undefined;
+  /** How this game is played; unset uses the saved setting. */
+  format?: QuizFormat | undefined;
   /** Question numbers and ranges, such as "1,3,5-7". */
   questions?: string | undefined;
   round?: number | undefined;

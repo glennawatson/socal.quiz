@@ -166,6 +166,8 @@ export class Config {
           Config.quizMasterAccess,
           Config.guildQuizConfigStorage,
           Config.playerStatsStorage,
+          // Optional: without it /web_editor explains that the website is not set up.
+          process.env.WEB_CLIENT_URL,
         ),
         Config.rest,
         Config.guildQuizConfigStorage,

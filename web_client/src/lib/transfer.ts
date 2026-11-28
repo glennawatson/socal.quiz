@@ -226,14 +226,24 @@ export function questionsFromCsv(text: string, defaultSeconds = 20): ImportResul
   const names = header.map((h) => h.trim().toLowerCase());
   if (!names.includes("question")) return { questions: [], skipped: ['The first row needs a "question" column.'] };
 
-  const result: ImportResult = { questions: [], skipped: [] };
-  rows.forEach((row, index) => {
-    const fields = Object.fromEntries(names.map((name, i) => [name, row[i]]));
-    const question = questionFromFields(fields, `Row ${index + 2}`, defaultSeconds);
-    if (typeof question === "string") result.skipped.push(question);
-    else result.questions.push(question);
-  });
-  return result;
+  return splitImported(
+    rows.map((row, index) =>
+      questionFromFields(Object.fromEntries(names.map((name, i) => [name, row[i]])), `Row ${index + 2}`, defaultSeconds),
+    ),
+  );
+}
+
+/**
+ * Separates the questions read from the reasons others were skipped.
+ *
+ * @param read - Each row or entry: a question, or why it was skipped.
+ * @returns The questions and the skipped reasons, in their original order.
+ */
+function splitImported(read: readonly (DraftQuestion | string)[]): ImportResult {
+  return {
+    questions: read.filter((item) => typeof item !== "string"),
+    skipped: read.filter((item) => typeof item === "string"),
+  };
 }
 
 /** A question in the portable JSON format. */
@@ -299,11 +309,9 @@ export function questionsFromJson(text: string, defaultSeconds = 20): ImportResu
   const entries: unknown = Array.isArray(data) ? data : (data as { questions?: unknown } | null)?.questions;
   if (!Array.isArray(entries)) return { questions: [], skipped: ["Expected a list of questions."] };
 
-  const result: ImportResult = { questions: [], skipped: [] };
-  entries.forEach((entry: unknown, index) => {
+  return splitImported(entries.map((entry: unknown, index): DraftQuestion | string => {
     if (typeof entry !== "object" || entry === null) {
-      result.skipped.push(`Question ${index + 1}: not an object.`);
-      return;
+      return `Question ${index + 1}: not an object.`;
     }
     const q = entry as PortableQuestion;
     const answers = Array.isArray(q.answers) ? q.answers.map(String) : [];
@@ -322,11 +330,8 @@ export function questionsFromJson(text: string, defaultSeconds = 20): ImportResu
       points: q.points?.toString(),
       ...Object.fromEntries(answers.slice(0, MaxAnswers).map((a, i) => [`answer${i + 1}`, a])),
     };
-    const question = questionFromFields(fields, `Question ${index + 1}`, defaultSeconds);
-    if (typeof question === "string") result.skipped.push(question);
-    else result.questions.push(question);
-  });
-  return result;
+    return questionFromFields(fields, `Question ${index + 1}`, defaultSeconds);
+  }));
 }
 
 /**

@@ -3,7 +3,8 @@ import {
   aliveCount,
   finishQuestion,
   finishRound,
-  isLastStandingDecided,
+  isKnockoutDecided,
+  keepFastestCorrect,
   liveStatus,
   recordAnswer,
   startQuestion,
@@ -127,7 +128,7 @@ describe("finishQuestion", () => {
     expect(quiz.eliminated).toEqual(["u2", "u3"]);
     expect(quiz.lastEliminated).toEqual(["u2", "u3"]);
     expect(aliveCount(quiz)).toBe(1);
-    expect(isLastStandingDecided(quiz)).toBe(true);
+    expect(isKnockoutDecided(quiz)).toBe(true);
   });
 
   it("knocks nobody out when everyone gets it wrong", () => {
@@ -138,11 +139,68 @@ describe("finishQuestion", () => {
     finishQuestion(quiz, question, 10000, 1);
 
     expect(quiz.eliminated).toEqual([]);
-    expect(isLastStandingDecided(quiz)).toBe(false);
+    expect(isKnockoutDecided(quiz)).toBe(false);
   });
 
   it("never decides a classic game early", () => {
-    expect(isLastStandingDecided(started({ players: ["u1", "u2"], eliminated: ["u2"] }))).toBe(false);
+    expect(isKnockoutDecided(started({ players: ["u1", "u2"], eliminated: ["u2"] }))).toBe(false);
+  });
+
+  it("takes a life for each miss in three lives, and knocks out on the third", () => {
+    const quiz = started({ format: "threeLives", players: ["u1", "u2", "u3"], livesLost: { u3: 2 } });
+    recordAnswer(quiz, { userId: "u1", selectedAnswerId: "a" }, 0);
+    recordAnswer(quiz, { userId: "u2", selectedAnswerId: "b" }, 0);
+
+    finishQuestion(quiz, question, 10000, 1);
+
+    expect(quiz.livesLost).toEqual({ u2: 1, u3: 3 });
+    expect(quiz.lastLostLife).toEqual(["u2"]);
+    expect(quiz.lastEliminated).toEqual(["u3"]);
+    expect(quiz.eliminated).toEqual(["u3"]);
+    expect(isKnockoutDecided(quiz)).toBe(false);
+  });
+
+  it("takes no lives when everyone misses in three lives", () => {
+    const quiz = started({ format: "threeLives", players: ["u1", "u2"] });
+    recordAnswer(quiz, { userId: "u1", selectedAnswerId: "b" }, 0);
+
+    finishQuestion(quiz, question, 10000, 1);
+
+    expect(quiz.livesLost).toEqual({});
+    expect(quiz.eliminated).toEqual([]);
+  });
+
+  it("gives the points only to the quickest right answer in fastest finger", () => {
+    const quiz = started({ format: "fastestFinger" });
+    recordAnswer(quiz, { userId: "slow", selectedAnswerId: "a" }, 4000);
+    recordAnswer(quiz, { userId: "fast", selectedAnswerId: "a" }, 1000);
+    recordAnswer(quiz, { userId: "wrong", selectedAnswerId: "b" }, 500);
+
+    finishQuestion(quiz, question, 10000, 1);
+
+    expect(quiz.lastPoints).toEqual({ slow: 0, fast: 100, wrong: 0 });
+    expect(quiz.roundScores).toEqual({ slow: 0, fast: 100, wrong: 0 });
+    // Both still count as right for their stats.
+    expect(quiz.correctUsersForQuestion).toEqual(["slow", "fast"]);
+  });
+});
+
+describe("keepFastestCorrect", () => {
+  it("lets the first of equally quick answers win and keeps a lost wager", () => {
+    const answers = [
+      { userId: "first", elapsedMs: 800 },
+      { userId: "second", elapsedMs: 800 },
+      { userId: "gambler", elapsedMs: 100 },
+    ];
+    expect(keepFastestCorrect(answers, { first: 100, second: 100, gambler: -50 }, ["first", "second"])).toEqual({
+      first: 100,
+      second: 0,
+      gambler: -50,
+    });
+  });
+
+  it("changes nothing when nobody is right", () => {
+    expect(keepFastestCorrect([{ userId: "u", elapsedMs: 1 }], { u: 0 }, [])).toEqual({ u: 0 });
   });
 });
 

@@ -6,4 +6,4 @@ export type {
   QuizSchedule,
   ScoringRules,
 } from "../shared/quizConfig.interfaces.ts";
-export { QuizAdvanceMode, QuizFormat, defaultQuizConfig } from "../shared/quizConfig.interfaces.ts";
+export { FormatLives, QuizAdvanceMode, QuizFormat, defaultQuizConfig } from "../shared/quizConfig.interfaces.ts";

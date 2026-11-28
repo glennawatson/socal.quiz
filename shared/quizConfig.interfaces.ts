@@ -44,7 +44,17 @@ export const QuizFormat = {
   Classic: "classic",
   /** A wrong or missed answer knocks a player out; the last one standing wins. */
   LastStanding: "lastStanding",
+  /** Like last one standing, but each wrong or missed answer costs one of three lives. */
+  ThreeLives: "threeLives",
+  /** Only the quickest correct answer to each question scores. */
+  FastestFinger: "fastestFinger",
 } as const;
+
+/** How many lives a player starts with in each knockout format. */
+export const FormatLives: Partial<Record<QuizFormat, number>> = {
+  [QuizFormat.LastStanding]: 1,
+  [QuizFormat.ThreeLives]: 3,
+};
 
 /** Union type of the game formats. */
 export type QuizFormat = (typeof QuizFormat)[keyof typeof QuizFormat];

@@ -1,9 +1,10 @@
-import { Navigate } from "react-router";
+import { Navigate, useLocation } from "react-router";
 import type { ReactNode } from "react";
-import { useAuth } from "./AuthProvider";
+import { rememberReturnPath, useAuth } from "./AuthProvider";
 
 export function ProtectedRoute({ children }: { children: ReactNode }) {
   const { token, isLoading } = useAuth();
+  const location = useLocation();
 
   if (isLoading) {
     return (
@@ -14,6 +15,8 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
   }
 
   if (!token) {
+    // Come back here after signing in, so a link from /web_editor opens the bank it named.
+    rememberReturnPath(`${location.pathname}${location.search}`);
     return <Navigate to="/login" replace />;
   }
 

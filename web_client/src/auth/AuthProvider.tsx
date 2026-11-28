@@ -125,10 +125,40 @@ export function useAuth(): AuthContextValue {
   return ctx;
 }
 
-export async function handleOAuthCallback(code: string): Promise<string> {
+const RETURN_KEY = "return_to";
+
+/**
+ * Remembers the page a signed-out visitor asked for, such as a link from /web_editor, to open after signing in.
+ *
+ * @param path - The path and query asked for.
+ */
+export function rememberReturnPath(path: string): void {
+  sessionStorage.setItem(RETURN_KEY, path);
+}
+
+/**
+ * Takes the page to open after signing in. Only paths on this site count, so a planted value cannot send the
+ * visitor elsewhere.
+ *
+ * @returns The remembered path, or the home page.
+ */
+export function takeReturnPath(): string {
+  const path = sessionStorage.getItem(RETURN_KEY) ?? "/";
+  sessionStorage.removeItem(RETURN_KEY);
+  return path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\") && !path.startsWith("/login")
+    ? path
+    : "/";
+}
+
+export async function handleOAuthCallback(code: string, state: string | null): Promise<string> {
   const codeVerifier = await secureGet(PKCE_KEY);
   if (!codeVerifier) {
     throw new Error("Missing PKCE verifier");
+  }
+  // The state ties this callback to the sign-in this tab started, so a link from someone else cannot sign us in.
+  const expectedState = await secureGet(STATE_KEY);
+  if (!expectedState || state !== expectedState) {
+    throw new Error("Sign-in could not be verified. Please try again.");
   }
 
   const body = new URLSearchParams({

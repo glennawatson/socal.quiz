@@ -103,10 +103,14 @@ export interface QuizState {
   correctCounts: Scoreboard;
   /** Each player's team role, if the game has teams. */
   teams: Record<string, string>;
-  /** Players knocked out, for the last-one-standing format. */
+  /** Players knocked out, for the knockout formats. */
   eliminated: string[];
   /** Players knocked out by the last question, for its summary. */
   lastEliminated?: string[] | undefined;
+  /** Lives each player has lost, for the knockout formats. */
+  livesLost: Scoreboard;
+  /** Players who lost a life on the last question but are still in, for its summary. */
+  lastLostLife?: string[] | undefined;
   /** Who won the tie-breaker, if one was played. */
   tieBreakWinner?: string | undefined;
   /** Everyone who has answered at least once. */
@@ -207,6 +211,7 @@ export function createQuizState(
     correctCounts: {},
     teams: {},
     eliminated: [],
+    livesLost: {},
     players: [],
     questionStats: [],
   };

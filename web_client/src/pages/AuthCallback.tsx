@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { handleOAuthCallback } from "@/auth/AuthProvider";
+import { handleOAuthCallback, takeReturnPath } from "@/auth/AuthProvider";
 
 export function AuthCallback() {
   const [searchParams] = useSearchParams();
@@ -14,10 +14,10 @@ export function AuthCallback() {
       return;
     }
 
-    void handleOAuthCallback(code)
+    void handleOAuthCallback(code, searchParams.get("state"))
       .then(() => {
-        // Force reload to pick up new token in AuthProvider
-        window.location.href = "/";
+        // Reload so AuthProvider picks up the new token, on the page the visitor first asked for.
+        window.location.href = takeReturnPath();
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : "Authentication failed");

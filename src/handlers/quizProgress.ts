@@ -1,5 +1,5 @@
 import { type Question, QuestionType } from "../question.interfaces.ts";
-import { QuizFormat } from "../quizConfig.interfaces.ts";
+import { FormatLives, QuizFormat } from "../quizConfig.interfaces.ts";
 import type { AnswerEvent } from "./answerEvent.interfaces.ts";
 import { addScores, rankScores } from "./scoreboard.ts";
 import { scoreQuestion } from "./scoring.ts";
@@ -22,6 +22,7 @@ export function startQuestion(quiz: QuizState, question: Question): void {
   quiz.correctUsersForQuestion = [];
   quiz.lastPoints = {};
   quiz.lastEliminated = [];
+  quiz.lastLostLife = [];
   quiz.paused = false;
 }
 
@@ -72,8 +73,55 @@ export function recordAnswer(quiz: QuizState, event: AnswerEvent, elapsedMs: num
 }
 
 /**
- * Scores the current question into the round, updates streaks and stats, and in the last-one-standing format
- * knocks out everyone still in who got it wrong or did not answer.
+ * Keeps the points of only the quickest correct answer. Answers arrive in order, so the first of equally fast
+ * answers wins. Wrong answers keep their points, so a lost wager still costs.
+ *
+ * @param answers - The question's answers, in the order they arrived.
+ * @param points - Each player's points for the question.
+ * @param correctUserIds - Who got it right.
+ * @returns The points with every other correct answer set to zero.
+ */
+export function keepFastestCorrect(
+  answers: readonly { userId: string; elapsedMs: number }[],
+  points: Readonly<Record<string, number>>,
+  correctUserIds: readonly string[],
+): Record<string, number> {
+  const right = new Set(correctUserIds);
+  const fastest = answers
+    .filter((answer) => right.has(answer.userId))
+    .reduce<{ userId: string; elapsedMs: number } | undefined>(
+      (best, answer) => (best === undefined || answer.elapsedMs < best.elapsedMs ? answer : best),
+      undefined,
+    );
+  return Object.fromEntries(
+    Object.entries(points).map(([userId, earned]) => [userId, right.has(userId) && userId !== fastest?.userId ? 0 : earned]),
+  );
+}
+
+/**
+ * Takes a life from everyone still in who got the question wrong or did not answer, and knocks out those with none
+ * left. If nobody got it right, nobody loses a life; otherwise the game could end with no winner.
+ *
+ * @param quiz - The quiz state, updated in place.
+ * @param correctUserIds - Who got the question right.
+ * @param lives - How many lives each player starts with.
+ */
+function takeLives(quiz: QuizState, correctUserIds: readonly string[], lives: number): void {
+  const missed = quiz.players.filter((userId) => !quiz.eliminated.includes(userId) && !correctUserIds.includes(userId));
+  if (missed.length >= aliveCount(quiz)) return;
+
+  for (const userId of missed) quiz.livesLost[userId] = (quiz.livesLost[userId] ?? 0) + 1;
+  const { out = [], hurt = [] } = Object.groupBy(missed, (userId) =>
+    (quiz.livesLost[userId] ?? 0) >= lives ? "out" : "hurt",
+  );
+  quiz.eliminated.push(...out);
+  quiz.lastEliminated = out;
+  quiz.lastLostLife = hurt;
+}
+
+/**
+ * Scores the current question into the round and updates streaks and stats. In fastest finger only the quickest
+ * correct answer scores; in the knockout formats everyone still in who got it wrong or did not answer loses a life.
  *
  * @param quiz - The quiz state, updated in place.
  * @param question - The question that just closed.
@@ -91,8 +139,12 @@ export function finishQuestion(quiz: QuizState, question: Question, timeLimitMs:
     displayOrder: quiz.displayOrders[question.questionId],
   });
 
-  quiz.roundScores = addScores(quiz.roundScores, result.points);
-  quiz.lastPoints = result.points;
+  const points =
+    quiz.format === QuizFormat.FastestFinger
+      ? keepFastestCorrect(quiz.answers, result.points, result.correctUserIds)
+      : result.points;
+  quiz.roundScores = addScores(quiz.roundScores, points);
+  quiz.lastPoints = points;
   quiz.streaks = result.streaks;
   quiz.correctUsersForQuestion = result.correctUserIds;
 
@@ -119,16 +171,8 @@ export function finishQuestion(quiz: QuizState, question: Question, timeLimitMs:
     correct: result.correctUserIds.length,
   });
 
-  if (quiz.format === QuizFormat.LastStanding) {
-    const knockedOut = quiz.players.filter(
-      (userId) => !quiz.eliminated.includes(userId) && !result.correctUserIds.includes(userId),
-    );
-    // If nobody got it right, nobody goes out; otherwise the game could end with no winner.
-    if (knockedOut.length < aliveCount(quiz)) {
-      quiz.eliminated.push(...knockedOut);
-      quiz.lastEliminated = knockedOut;
-    }
-  }
+  const lives = FormatLives[quiz.format];
+  if (lives !== undefined) takeLives(quiz, result.correctUserIds, lives);
 }
 
 /**
@@ -142,13 +186,13 @@ export function aliveCount(quiz: QuizState): number {
 }
 
 /**
- * Whether a last-one-standing game is decided.
+ * Whether a knockout game is decided.
  *
  * @param quiz - The quiz state.
  * @returns True when one player or fewer is still in.
  */
-export function isLastStandingDecided(quiz: QuizState): boolean {
-  return quiz.format === QuizFormat.LastStanding && quiz.players.length > 1 && aliveCount(quiz) <= 1;
+export function isKnockoutDecided(quiz: QuizState): boolean {
+  return FormatLives[quiz.format] !== undefined && quiz.players.length > 1 && aliveCount(quiz) <= 1;
 }
 
 /**

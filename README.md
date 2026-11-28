@@ -59,6 +59,10 @@ A right answer is worth 100 points, times the question's points (×1 to ×3) and
 
 - **Classic**: everyone plays every question and the highest score wins.
 - **Last one standing**: a wrong or missed answer knocks a player out; the game ends when one is left.
+- **Three lives**: like last one standing, but each wrong or missed answer costs one of three lives. The reveal names who lost a life and who is out.
+- **Fastest finger**: only the quickest right answer to each question scores. The reveal names who got there first.
+- In the knockout formats, a question nobody gets right costs nobody a life, so a game always ends with a winner.
+- The format is set on the settings page, and a quizmaster can pick a different one for a single game in `/start_quiz` or the control room.
 - **Teams**: pick Discord roles as teams. Each player counts for their first team role, and a team scores its members' average.
 
 ### Leaderboards, achievements and schedules
@@ -93,7 +97,7 @@ Commands with a bank name option support autocomplete.
 
 | Command | Who | Description |
 |---|---|---|
-| `/start_quiz` | Quizmaster | Start a game from a bank. Options: `mode` (automatic or manual), `questions` (play only these question numbers, such as `1,3,5-7`), `round` (play one round), `count` (play this many random questions), `tag` (only questions with this tag), `shuffle` |
+| `/start_quiz` | Quizmaster | Start a game from a bank. Options: `mode` (automatic or manual), `format` (classic, last one standing, three lives or fastest finger), `questions` (play only these question numbers, such as `1,3,5-7`), `round` (play one round), `count` (play this many random questions), `tag` (only questions with this tag), `shuffle` |
 | `/next_question` | Quizmaster | Close the current question early, or move on to the next question or round |
 | `/skip_round` | Quizmaster | End the current round now and show its scores |
 | `/extend_time` | Quizmaster | Give the open question more seconds |
@@ -103,6 +107,7 @@ Commands with a bank name option support autocomplete.
 | `/edit_question` | Quizmaster | Edit a question, chosen by its number in the bank |
 | `/delete_question_from_bank` | Quizmaster | Delete a question from a bank |
 | `/delete_question_bank` | Quizmaster | Delete a whole bank |
+| `/web_editor` | Quizmaster | Get private buttons that open the website's question editor (straight to a bank if one is named), control room and settings |
 | `/set_quizmaster_role` | Manage Server | Choose the Discord role whose members are quizmasters |
 | `/leaderboard` | Anyone | The server's top players this week, this month or all time |
 | `/stats` | Anyone | A player's totals and achievements, shown privately |
@@ -110,7 +115,7 @@ Commands with a bank name option support autocomplete.
 
 ## Website
 
-Quizmasters sign in with Discord. The website is for running the game behind the scenes; players only ever use Discord.
+Quizmasters sign in with Discord. The website is for running the game behind the scenes; players only ever use Discord. `/web_editor` links straight to it, and after signing in the site opens the page the link asked for.
 
 - **Question banks**: write questions of every type, add question, answer and explanation pictures, hints, tags and points, and see a preview of the Discord post. Plan rounds with their own time and points multiplier.
 - **Import and export**: paste a plain-text list, load or save a CSV spreadsheet or JSON file, or pull questions from Open Trivia DB.
@@ -148,7 +153,10 @@ AZURE_STORAGE_ACCOUNT_NAME=<your_azure_storage_account_name>
 CLIENT_ID=<oauth_client_id>
 CLIENT_SECRET=<oauth_client_secret>
 REDIRECT_URI=<oauth_redirect_uri>
+WEB_CLIENT_URL=<website_address>   # optional; where /web_editor sends quizmasters, such as http://localhost:5173
 ```
+
+`main.bicep` sets `WEB_CLIENT_URL` to the Static Web App's address.
 
 ### Run locally
 

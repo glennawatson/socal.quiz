@@ -12,7 +12,7 @@ import {
 } from "../../util/interactionHelpers.ts";
 import { SlashCommandBuilder, type SlashCommandOptionsOnlyBuilder } from "@discordjs/builders";
 import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.ts";
-import { QuizAdvanceMode } from "../../quizConfig.interfaces.ts";
+import { QuizAdvanceMode, QuizFormat } from "../../quizConfig.interfaces.ts";
 
 /** Handles the /start_quiz slash command, which starts a game from a question bank. */
 export class StartQuizCommand implements IDiscordCommand {
@@ -50,6 +50,18 @@ export class StartQuizCommand implements IDiscordCommand {
           .addChoices(
             { name: "Automatic", value: QuizAdvanceMode.Auto },
             { name: "Manual", value: QuizAdvanceMode.Manual },
+          )
+          .setRequired(false),
+      )
+      .addStringOption((option) =>
+        option
+          .setName("format")
+          .setDescription("How this game is played; unset uses the server's setting")
+          .addChoices(
+            { name: "Classic: most points wins", value: QuizFormat.Classic },
+            { name: "Last one standing: one miss and you're out", value: QuizFormat.LastStanding },
+            { name: "Three lives: three misses and you're out", value: QuizFormat.ThreeLives },
+            { name: "Fastest finger: only the quickest right answer scores", value: QuizFormat.FastestFinger },
           )
           .setRequired(false),
       )
@@ -109,6 +121,8 @@ export class StartQuizCommand implements IDiscordCommand {
 
       const mode = getOptionValue(interaction.data.options, "mode");
       const advanceMode = Object.values(QuizAdvanceMode).find((m) => m === mode);
+      const formatChoice = getOptionValue(interaction.data.options, "format");
+      const format = Object.values(QuizFormat).find((f) => f === formatChoice);
       const questionSelection = getOptionValue(interaction.data.options, "questions");
       const options = interaction.data.options;
       const round = getIntegerOptionValue(options, "round");
@@ -119,6 +133,7 @@ export class StartQuizCommand implements IDiscordCommand {
         channelId: interaction.channel.id,
         bankName,
         advanceMode,
+        format,
         questionSelection,
         round,
         randomCount: getIntegerOptionValue(options, "count"),

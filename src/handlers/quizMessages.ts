@@ -12,6 +12,7 @@ import {
   SeparatorSpacingSize,
 } from "discord-api-types/v10";
 import { type Question, QuestionType } from "../question.interfaces.ts";
+import { QuizFormat } from "../quizConfig.interfaces.ts";
 import { displayedAnswers, type QuizRound, type QuizState, type RecordedAnswer, type Scoreboard } from "./quizState.interfaces.ts";
 import { rankScores, topThree } from "./scoreboard.ts";
 import { parseOrderGuess } from "./scoring.ts";
@@ -560,6 +561,14 @@ export function buildSummaryMessage(
   ];
   if (question.explanation) {
     lines.push(t(locale, "explanation", { text: question.explanation }));
+  }
+  if (quiz.format === QuizFormat.FastestFinger) {
+    // Only the quickest correct answer kept its points.
+    const fastest = quiz.correctUsersForQuestion.find((id) => (quiz.lastPoints[id] ?? 0) > 0);
+    if (fastest) lines.push("", t(locale, "fastestRight", { name: `<@${fastest}>` }));
+  }
+  if (quiz.lastLostLife && quiz.lastLostLife.length > 0) {
+    lines.push("", t(locale, "lostLife", { names: joinNames(locale, quiz.lastLostLife.map((id) => `<@${id}>`)) }));
   }
   if (quiz.lastEliminated && quiz.lastEliminated.length > 0) {
     lines.push("", t(locale, "eliminated", { names: joinNames(locale, quiz.lastEliminated.map((id) => `<@${id}>`)) }));

@@ -23,7 +23,7 @@ import { QuizEvent } from "../handlers/quizEvents.ts";
 import {
   finishQuestion,
   finishRound,
-  isLastStandingDecided,
+  isKnockoutDecided,
   liveStatus,
   recordAnswer,
   startQuestion,
@@ -288,7 +288,7 @@ function* playQuestion(
  *
  * Each round is announced, its questions are shown one at a time, and after each question the answer is revealed.
  * At the end of a round its scores are added to the game totals and both are posted. A tie for first can go to a
- * sudden-death question, and in the last-one-standing format the game ends once one player is left. Finally the
+ * sudden-death question, and in the knockout formats the game ends once one player is left. Finally the
  * winners are congratulated and the game is recorded for leaderboards and history. In manual mode the quiz waits
  * for `/next_question` between questions and rounds; in auto mode it moves on after the summary time.
  *
@@ -334,7 +334,7 @@ export const QuizOrchestrator: OrchestrationHandler = function* (context: Orches
         yield context.df.callActivity("RevealToPlayers", quiz);
       }
 
-      gameDecided = isLastStandingDecided(quiz);
+      gameDecided = isKnockoutDecided(quiz);
       if (outcome === "skipRound" || gameDecided || questionIndex === round.questions.length - 1) {
         break;
       }

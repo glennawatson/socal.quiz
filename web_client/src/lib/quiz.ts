@@ -1,4 +1,4 @@
-import { QuestionType, type AnswerView, type QuestionRequestBody, type QuestionView } from "@shared/index";
+import { QuestionType, QuizFormat, type AnswerView, type QuestionRequestBody, type QuestionView } from "@shared/index";
 
 /** Discord shows at most this many answer buttons. */
 export const MaxAnswers = 6;
@@ -34,6 +34,14 @@ export const QuestionTypeOptions = [
   { type: QuestionType.Typed, label: "Type the answer", hint: "Close spellings count" },
   { type: QuestionType.Number, label: "Closest number", hint: "Nearest guess wins" },
   { type: QuestionType.Order, label: "Put in order", hint: "Players type the letters in order" },
+] as const;
+
+/** How each game format is described on the settings and control room pages. */
+export const FormatOptions = [
+  { value: QuizFormat.Classic, label: "Classic", detail: "Everyone plays every question; most points wins." },
+  { value: QuizFormat.LastStanding, label: "Last one standing", detail: "A wrong or missed answer knocks you out." },
+  { value: QuizFormat.ThreeLives, label: "Three lives", detail: "Each wrong or missed answer costs a life; three and you're out." },
+  { value: QuizFormat.FastestFinger, label: "Fastest finger", detail: "Only the quickest right answer to each question scores." },
 ] as const;
 
 /**
@@ -336,16 +344,12 @@ export async function readImageFile(file: File): Promise<string> {
     throw new Error(`${file.name} is over Discord's 8 MB limit.`);
   }
 
-  return await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      resolve(typeof reader.result === "string" ? reader.result : "");
-    };
-    reader.onerror = () => {
-      reject(new Error(`Could not read ${file.name}.`));
-    };
-    reader.readAsDataURL(file);
-  });
+  const { promise, resolve, reject } = Promise.withResolvers<string>();
+  const reader = new FileReader();
+  reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+  reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+  reader.readAsDataURL(file);
+  return await promise;
 }
 
 /**

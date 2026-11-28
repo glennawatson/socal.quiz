@@ -612,7 +612,7 @@ describe("CommandManager", () => {
       await withStats.registerDefaultCommands(guildId);
       const names = (putSpy.mock.calls.at(-1)[1].body as { name: string }[]).map((c) => c.name);
       expect(names).toEqual(
-        expect.arrayContaining(["extend_time", "pause_quiz", "resume_quiz", "practice", "leaderboard", "stats"]),
+        expect.arrayContaining(["extend_time", "pause_quiz", "resume_quiz", "practice", "web_editor", "leaderboard", "stats"]),
       );
     });
 
@@ -628,6 +628,7 @@ describe("CommandManager", () => {
       "edit_question",
       "delete_question_from_bank",
       "delete_question_bank",
+      "web_editor",
     ])("lets only quizmasters use /%s: the configured role is allowed, other members are refused", async (name) => {
       quizMasterRoleId = "qm-role";
       const command = registerStub(name);

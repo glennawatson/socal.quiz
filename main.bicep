@@ -89,6 +89,11 @@ resource functionApp 'Microsoft.Web/sites@2022-09-01' = {
           name: 'WEBSITE_NODE_DEFAULT_VERSION'
           value: '~24'
         }
+        {
+          // Where /web_editor sends quizmasters.
+          name: 'WEB_CLIENT_URL'
+          value: 'https://${staticWebApp.properties.defaultHostname}'
+        }
       ]
     }
   }

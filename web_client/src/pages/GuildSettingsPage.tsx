@@ -6,7 +6,9 @@ import {
   CrownIcon,
   GaugeIcon,
   HashIcon,
+  HeartIcon,
   LanguagesIcon,
+  type LucideIcon,
   MessageSquareTextIcon,
   PlusIcon,
   SaveIcon,
@@ -16,6 +18,7 @@ import {
   Trash2Icon,
   UsersIcon,
   Volume2Icon,
+  ZapIcon,
 } from "lucide-react";
 import type { GuildQuizConfig, GuildRoleSummary, QuizSchedule, ScoringRules } from "@shared/index";
 import { defaultQuizConfig, QuizFormat } from "@shared/index";
@@ -31,6 +34,15 @@ import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/PageHeader";
 import { GuildAvatar } from "@/components/GuildAvatar";
 import { cn } from "@/lib/utils";
+import { FormatOptions } from "@/lib/quiz";
+
+/** The picture beside each game format. */
+const FormatIcons: Record<QuizFormat, LucideIcon> = {
+  [QuizFormat.Classic]: SparklesIcon,
+  [QuizFormat.LastStanding]: SwordsIcon,
+  [QuizFormat.ThreeLives]: HeartIcon,
+  [QuizFormat.FastestFinger]: ZapIcon,
+};
 
 const Days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
@@ -253,11 +265,9 @@ export function GuildSettingsPage() {
             </label>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            {[
-              { value: QuizFormat.Classic, label: "Classic", detail: "Everyone plays every question; most points wins.", icon: SparklesIcon },
-              { value: QuizFormat.LastStanding, label: "Last one standing", detail: "A wrong or missed answer knocks you out.", icon: SwordsIcon },
-            ].map((option) => {
+            {FormatOptions.map((option) => {
               const selected = (config.format ?? QuizFormat.Classic) === option.value;
+              const Icon = FormatIcons[option.value];
               return (
                 <button
                   key={option.value}
@@ -269,7 +279,7 @@ export function GuildSettingsPage() {
                     selected ? "border-primary" : "border-transparent hover:bg-accent",
                   )}
                 >
-                  <option.icon className={cn("mt-0.5 size-5", selected ? "text-primary" : "text-muted-foreground")} />
+                  <Icon className={cn("mt-0.5 size-5", selected ? "text-primary" : "text-muted-foreground")} />
                   <span>
                     <span className="block font-semibold">{option.label}</span>
                     <span className="block text-sm text-muted-foreground">{option.detail}</span>

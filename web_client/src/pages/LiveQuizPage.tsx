@@ -15,7 +15,7 @@ import {
   UsersIcon,
   Volume2Icon,
 } from "lucide-react";
-import type { LiveControlAction, LiveQuizView, StartQuizRequest } from "@shared/index";
+import type { LiveControlAction, LiveQuizView, QuizFormat, StartQuizRequest } from "@shared/index";
 import {
   useControlLiveQuiz,
   useGuildChannels,
@@ -28,7 +28,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/PageHeader";
 import { GuildAvatar } from "@/components/GuildAvatar";
-import { answerStyle, bankTags } from "@/lib/quiz";
+import { answerStyle, bankTags, FormatOptions } from "@/lib/quiz";
 import { cn } from "@/lib/utils";
 
 const Medals = ["🥇", "🥈", "🥉"] as const;
@@ -192,6 +192,7 @@ function StartQuizForm({ guildId, onStart, busy }: { guildId: string; onStart: (
   const { data: bankNames = [] } = useQuestionBankNames(guildId);
   const [bankName, setBankName] = useState("");
   const [advanceMode, setAdvanceMode] = useState<"auto" | "manual">("auto");
+  const [format, setFormat] = useState<QuizFormat | "">("");
   const [count, setCount] = useState("");
   const [tag, setTag] = useState("");
   const [shuffle, setShuffle] = useState(false);
@@ -246,6 +247,21 @@ function StartQuizForm({ guildId, onStart, busy }: { guildId: string; onStart: (
           />
         </label>
       </div>
+      <label className="grid gap-1.5 text-sm font-medium">
+        Game format
+        <select
+          value={format}
+          onChange={(e) => setFormat(FormatOptions.find((option) => option.value === e.target.value)?.value ?? "")}
+          className="h-11 rounded-xl border bg-surface-low px-3"
+        >
+          <option value="">The server's setting</option>
+          {FormatOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}: {option.detail}
+            </option>
+          ))}
+        </select>
+      </label>
       {tags.length > 0 && (
         <div className="grid gap-1.5 text-sm font-medium">
           Only questions tagged
@@ -278,6 +294,7 @@ function StartQuizForm({ guildId, onStart, busy }: { guildId: string; onStart: (
           onStart({
             bankName,
             advanceMode,
+            format: format || undefined,
             count: count === "" ? undefined : Number(count),
             tag: tag || undefined,
             shuffle,

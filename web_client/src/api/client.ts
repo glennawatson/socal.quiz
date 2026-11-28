@@ -21,10 +21,9 @@ export async function apiFetch<T>(
   };
 
   if (options.headers) {
-    const incomingHeaders = new Headers(options.headers);
-    incomingHeaders.forEach((value, key) => {
+    for (const [key, value] of new Headers(options.headers)) {
       headers[key] = value;
-    });
+    }
   }
 
   const res: Response = await fetch(`${API_BASE_URL}${path}`, {

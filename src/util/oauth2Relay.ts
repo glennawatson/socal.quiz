@@ -114,11 +114,11 @@ export class OAuth2Relay {
       'accent_color', 'flags', 'premium_type', 'public_flags', 'avatar_decoration_data'
     ];
 
-    optionalFields.forEach(field => {
+    for (const field of optionalFields) {
       if (discordUser[field] !== undefined) {
         oauthUserInfo[field] = discordUser[field];
       }
-    });
+    }
 
     return oauthUserInfo;
   }
