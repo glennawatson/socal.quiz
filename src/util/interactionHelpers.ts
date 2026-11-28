@@ -149,7 +149,10 @@ export function getIntegerOptionValue(
   name: string,
 ): number | undefined {
   const option = options?.find((o) => o.name === name);
-  return option?.type === ApplicationCommandOptionType.Integer ? option.value : undefined;
+  // A focused autocomplete option carries the user's partial text as a string, not a number.
+  return option?.type === ApplicationCommandOptionType.Integer && typeof option.value === "number"
+    ? option.value
+    : undefined;
 }
 
 /**
