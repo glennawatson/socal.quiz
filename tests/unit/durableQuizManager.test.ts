@@ -1,28 +1,10 @@
 import { describe, it, beforeEach, expect, vi } from "vitest";
 import { REST } from "@discordjs/rest";
-import { DurableQuizManager } from "../../src/handlers/durableQuizManager.js";
+import { DurableQuizManager, generateInstanceId } from "../../src/handlers/durableQuizManager.js";
 import { IQuestionStorage } from "../../src/util/IQuestionStorage.interfaces.js";
 import { DurableClient } from "durable-functions";
-import { createEphemeralResponse } from "../../src/util/interactionHelpers.js";
-import { QuizState } from "../../src/handlers/quizState.interfaces.js";
 import { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.js";
-
-function createQuizState(guildId: string, channelId: string): QuizState {
-  return {
-    guildId,
-    channelId,
-    rounds: [],
-    roundIndex: 0,
-    currentQuestionId: undefined,
-    roundScores: {},
-    totalScores: {},
-    answeredUsersForQuestion: [],
-    correctUsersForQuestion: [],
-    advanceMode: "auto",
-    summaryDurationMs: 5000,
-    interQuestionMessages: [],
-  };
-}
+import { makeQuizState } from "../helpers/quizStateFactory.js";
 
 describe("DurableQuizManager", () => {
   let durableQuizManager: DurableQuizManager;
@@ -34,6 +16,7 @@ describe("DurableQuizManager", () => {
       raiseEvent: vi.fn(),
       startNew: vi.fn(),
       terminate: vi.fn(),
+      getStatus: vi.fn(),
     } as unknown as DurableClient;
 
     durableQuizManager = new DurableQuizManager(
@@ -44,34 +27,46 @@ describe("DurableQuizManager", () => {
     );
   });
 
-  describe("answerInteraction", () => {
-    it("should return an ephemeral response if instanceId is missing", async () => {
-      vi.spyOn(console, "error").mockImplementation(() => {});
-      const response = await durableQuizManager.answerInteraction("", "", "user123", "answer123");
-      expect(response).toEqual(createEphemeralResponse("No active quiz could be found"));
+  it("names the instance after the guild and channel", () => {
+    expect(generateInstanceId("g", "c")).toBe("g-c");
+    expect(generateInstanceId("", "c")).toBeNull();
+  });
+
+  describe("raiseAnswer", () => {
+    it("returns false without a guild or channel", async () => {
+      expect(await durableQuizManager.raiseAnswer("", "", { userId: "u" })).toBe(false);
+      expect(durableClientMock.raiseEvent).not.toHaveBeenCalled();
     });
 
-    it("should raise the answer event and tell only the player their answer is locked in", async () => {
-      const response = await durableQuizManager.answerInteraction("guild123", "channel123", "user123", "answer123");
-
-      expect(durableClientMock.raiseEvent).toHaveBeenCalledWith(
-        "guild123-channel123",
-        "answerQuestion",
-        { userId: "user123", selectedAnswerId: "answer123" },
-        {},
-      );
-      expect(response).toEqual(
-        createEphemeralResponse(
-          "Your answer is locked in. Your first answer to each question is the one that counts.",
-        ),
-      );
+    it("raises the answer event with everything the player sent", async () => {
+      const event = { kind: "answer" as const, userId: "user123", questionId: "q1", selectedAnswerId: "a1", boosted: true };
+      expect(await durableQuizManager.raiseAnswer("guild123", "channel123", event)).toBe(true);
+      expect(durableClientMock.raiseEvent).toHaveBeenCalledWith("guild123-channel123", "answerQuestion", event, {});
     });
 
-    it("should return an ephemeral response if an error occurs", async () => {
+    it("returns false when no quiz is running", async () => {
       vi.spyOn(console, "error").mockImplementation(() => {});
-      durableClientMock.raiseEvent = vi.fn().mockRejectedValue(new Error("Error"));
-      const response = await durableQuizManager.answerInteraction("guild123", "channel123", "user123", "answer123");
-      expect(response).toEqual(createEphemeralResponse("There was an error submitting your answer."));
+      durableClientMock.raiseEvent = vi.fn().mockRejectedValue(new Error("not found"));
+      expect(await durableQuizManager.raiseAnswer("guild123", "channel123", { userId: "u" })).toBe(false);
+    });
+  });
+
+  describe("getLiveStatus", () => {
+    it("returns the custom status of a running quiz", async () => {
+      const live = { phase: "question", questionId: "q1" };
+      durableClientMock.getStatus = vi.fn().mockResolvedValue({ runtimeStatus: "Running", customStatus: live });
+      expect(await durableQuizManager.getLiveStatus("guild123", "channel123")).toEqual(live);
+    });
+
+    it("returns undefined once the quiz has finished", async () => {
+      durableClientMock.getStatus = vi.fn().mockResolvedValue({ runtimeStatus: "Completed", customStatus: { phase: "finished" } });
+      expect(await durableQuizManager.getLiveStatus("guild123", "channel123")).toBeUndefined();
+    });
+
+    it("returns undefined when there is no instance", async () => {
+      durableClientMock.getStatus = vi.fn().mockRejectedValue(new Error("404"));
+      expect(await durableQuizManager.getLiveStatus("guild123", "channel123")).toBeUndefined();
+      expect(await durableQuizManager.getLiveStatus("", "")).toBeUndefined();
     });
   });
 
@@ -102,14 +97,14 @@ describe("DurableQuizManager", () => {
     it("should return if instanceId is missing", async () => {
       const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-      await durableQuizManager.runQuiz(createQuizState("", ""));
+      await durableQuizManager.runQuiz(makeQuizState({ guildId: "", channelId: "" }));
 
       expect(consoleErrorSpy).toHaveBeenCalledWith("could not find a valid guild or channel id");
       expect(durableClientMock.startNew).not.toHaveBeenCalled();
     });
 
     it("should start a new quiz instance", async () => {
-      const quizState = createQuizState("guild123", "channel123");
+      const quizState = makeQuizState();
       await durableQuizManager.runQuiz(quizState);
       expect(durableClientMock.startNew).toHaveBeenCalledWith("QuizOrchestrator", {
         input: quizState,
@@ -118,7 +113,7 @@ describe("DurableQuizManager", () => {
     });
   });
 
-  describe("nextQuizQuestion", () => {
+  describe("quizmaster events", () => {
     it("should return if instanceId is missing", async () => {
       const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       await durableQuizManager.nextQuizQuestion("", "");
@@ -127,17 +122,20 @@ describe("DurableQuizManager", () => {
       expect(durableClientMock.raiseEvent).not.toHaveBeenCalled();
     });
 
-    it("should raise a single nextQuestion event", async () => {
+    it("raises one event per control", async () => {
       await durableQuizManager.nextQuizQuestion("guild123", "channel123");
-      expect(durableClientMock.raiseEvent).toHaveBeenCalledTimes(1);
-      expect(durableClientMock.raiseEvent).toHaveBeenCalledWith("guild123-channel123", "nextQuestion", {}, {});
-    });
-  });
-
-  describe("skipRound", () => {
-    it("should raise a skipRound event", async () => {
       await durableQuizManager.skipRound("guild123", "channel123");
-      expect(durableClientMock.raiseEvent).toHaveBeenCalledWith("guild123-channel123", "skipRound", {}, {});
+      await durableQuizManager.extendTime("guild123", "channel123", 15);
+      await durableQuizManager.pauseQuiz("guild123", "channel123");
+      await durableQuizManager.resumeQuiz("guild123", "channel123");
+
+      expect(vi.mocked(durableClientMock.raiseEvent).mock.calls).toEqual([
+        ["guild123-channel123", "nextQuestion", {}, {}],
+        ["guild123-channel123", "skipRound", {}, {}],
+        ["guild123-channel123", "extendTime", { seconds: 15 }, {}],
+        ["guild123-channel123", "pauseQuiz", {}, {}],
+        ["guild123-channel123", "resumeQuiz", {}, {}],
+      ]);
     });
   });
 });

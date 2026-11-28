@@ -1,6 +1,6 @@
 /** The external events a running quiz orchestration listens for. */
 export const QuizEvent = {
-  /** A user answered the current question. */
+  /** A user answered the current question, or asked for its hint. */
   Answer: "answerQuestion",
   /** The quizmaster skipped the current question, or moved on from a pause. */
   NextQuestion: "nextQuestion",
@@ -8,6 +8,12 @@ export const QuizEvent = {
   SkipRound: "skipRound",
   /** The quizmaster stopped the quiz. */
   Cancel: "cancelQuiz",
+  /** The quizmaster gave the current question more time; the payload is `{ seconds }`. */
+  Extend: "extendTime",
+  /** The quizmaster paused the current question. */
+  Pause: "pauseQuiz",
+  /** The quizmaster resumed a paused question. */
+  Resume: "resumeQuiz",
 } as const;
 
 /** Union of the quiz's external event names. */

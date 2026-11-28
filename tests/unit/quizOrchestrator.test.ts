@@ -3,6 +3,7 @@ import type { QuizRound, QuizState } from "../../src/handlers/quizState.interfac
 import type { Question } from "../../src/question.interfaces.js";
 import { QuizAdvanceMode } from "../../src/quizConfig.interfaces.js";
 import { QuizEvent } from "../../src/handlers/quizEvents.js";
+import { makeQuizState } from "../helpers/quizStateFactory.js";
 
 vi.mock("durable-functions", () => ({
   app: {
@@ -14,12 +15,18 @@ vi.mock("durable-functions", () => ({
 
 vi.mock("../../src/handlers/quizStateManager.js", () => ({
   postQuestion: vi.fn(),
+  updateQuestionStatus: vi.fn(),
+  closeQuestion: vi.fn(),
   sendQuestionSummary: vi.fn(),
+  revealToPlayers: vi.fn(),
   postInterQuestionMessage: vi.fn(),
   postRoundStart: vi.fn(),
+  postTieBreak: vi.fn(),
   showRoundResults: vi.fn(),
   showFinalResults: vi.fn(),
 }));
+
+vi.mock("../../src/handlers/gameRecorder.js", () => ({ recordGame: vi.fn() }));
 
 vi.mock("../../src/util/config.js", () => ({
   Config: {
@@ -37,18 +44,29 @@ import {
   PostInterQuestionMessage,
   ShowRoundResults,
   ShowFinalResults,
+  UpdateQuestionStatus,
+  CloseQuestion,
+  RevealToPlayers,
+  PostTieBreak,
+  RecordGame,
+  StatusRefreshMs,
 } from "../../src/functions/QuizOrchestrator.js";
 import {
+  closeQuestion,
   postQuestion,
   postRoundStart,
+  postTieBreak,
+  revealToPlayers,
   sendQuestionSummary,
   postInterQuestionMessage,
   showRoundResults,
   showFinalResults,
+  updateQuestionStatus,
 } from "../../src/handlers/quizStateManager.js";
+import { recordGame } from "../../src/handlers/gameRecorder.js";
 import { Config } from "../../src/util/config.js";
 
-/** A fake durable task. The orchestrator only reads `isCompleted`, `result` and `cancel`. */
+/** A fake durable task. The orchestrator only reads `result` and calls `cancel`. */
 interface FakeTask {
   kind: "timer" | "event" | "activity" | "any";
   name?: string;
@@ -60,10 +78,13 @@ interface FakeTask {
   cancel?: ReturnType<typeof vi.fn>;
 }
 
-/** What wins the next race: the race's timer, or an external event with an optional payload. */
-type Step = "timer" | { event: string; result?: unknown };
+/**
+ * What wins the next race: the race's first timer (the question's timer, or the pause), the second timer
+ * (the answer count refresh), or an external event with an optional payload, arriving `afterMs` into the wait.
+ */
+type Step = "timer" | "tick" | { event: string; result?: unknown; afterMs?: number };
 
-const startTime = new Date("2024-01-01T00:00:00Z");
+const startTime = new Date("2024-01-01T00:00:00Z").getTime();
 
 function createQuestion(id: string, timeMs = 10000): Question {
   return {
@@ -79,43 +100,35 @@ function createQuestion(id: string, timeMs = 10000): Question {
 }
 
 function createQuizState(rounds: QuizRound[], overrides: Partial<QuizState> = {}): QuizState {
-  return {
-    guildId: "guild1",
-    channelId: "channel1",
-    rounds,
-    roundIndex: 0,
-    currentQuestionId: undefined,
-    roundScores: {},
-    totalScores: {},
-    answeredUsersForQuestion: [],
-    correctUsersForQuestion: [],
-    advanceMode: QuizAdvanceMode.Auto,
-    summaryDurationMs: 5000,
-    interQuestionMessages: [],
-    ...overrides,
-  };
+  return makeQuizState({ guildId: "guild1", channelId: "channel1", rounds, ...overrides });
 }
 
-const answer = (question: string, userId: string, correct: boolean): Step => ({
+const answer = (question: string, userId: string, correct: boolean, afterMs = 0): Step => ({
   event: QuizEvent.Answer,
-  result: { userId, selectedAnswerId: `${question}-${correct ? "a1" : "a2"}` },
+  result: { userId, questionId: question, selectedAnswerId: `${question}-${correct ? "a1" : "a2"}`, token: `tok-${userId}` },
+  afterMs,
 });
 const next: Step = { event: QuizEvent.NextQuestion };
 const skipRound: Step = { event: QuizEvent.SkipRound };
 const cancel: Step = { event: QuizEvent.Cancel };
 
 /**
- * Plays the orchestrator against a fake durable context. Every race is decided by the next step,
- * and every activity call is recorded with a copy of its input as it was at the time.
+ * Plays the orchestrator against a fake durable context. Every race is decided by the next step, the clock moves
+ * to when the winner fires, and every activity call is recorded with a copy of its input as it was at the time.
  */
 function run(quiz: QuizState, steps: Step[]) {
   const timers: FakeTask[] = [];
   const events: FakeTask[] = [];
   const races: FakeTask[][] = [];
+  const statuses: { phase: string }[] = [];
+  let now = startTime;
   const context = {
     df: {
       getInput: () => quiz,
-      currentUtcDateTime: startTime,
+      get currentUtcDateTime() {
+        return new Date(now);
+      },
+      setCustomStatus: (status: { phase: string }) => statuses.push(structuredClone(status)),
       callActivity: (name: string, input: unknown): FakeTask => ({
         kind: "activity",
         name,
@@ -146,7 +159,7 @@ function run(quiz: QuizState, steps: Step[]) {
     const value = state.value as FakeTask;
     if (value.kind === "activity") {
       activities.push({ name: value.name!, input: value.input });
-      state = gen.next(undefined);
+      state = gen.next(value.name === "PostQuestion" ? { messageId: `msg-${activities.length}`, imageUrl: "img" } : undefined);
       continue;
     }
 
@@ -157,18 +170,24 @@ function run(quiz: QuizState, steps: Step[]) {
       throw new Error(`No step left for a race between ${tasks.map((t) => t.name ?? t.kind).join(", ")}`);
     }
 
+    const raceTimers = tasks.filter((t) => t.kind === "timer");
     const winner =
       step === "timer"
-        ? tasks.find((t) => t.kind === "timer")
-        : tasks.find((t) => t.kind === "event" && t.name === step.event);
+        ? raceTimers[0]
+        : step === "tick"
+          ? raceTimers[1]
+          : tasks.find((t) => t.kind === "event" && t.name === step.event);
     if (!winner) {
       throw new Error(`Step ${JSON.stringify(step)} is not in the race`);
     }
 
-    winner.isCompleted = true;
-    if (step !== "timer") {
+    if (winner.kind === "timer") {
+      now = winner.fireAt!.getTime();
+    } else if (typeof step === "object") {
+      now += step.afterMs ?? 0;
       winner.result = step.result;
     }
+    winner.isCompleted = true;
     state = gen.next(winner);
   }
 
@@ -178,7 +197,9 @@ function run(quiz: QuizState, steps: Step[]) {
     timers,
     events,
     races,
+    statuses,
     remaining: queue,
+    all: (name: string) => activities.filter((a) => a.name === name).map((a) => a.input),
     last: (name: string) => activities.filter((a) => a.name === name).at(-1)?.input,
   };
 }
@@ -189,7 +210,7 @@ describe("QuizOrchestrator", () => {
   });
 
   describe("game flow", () => {
-    it("plays a single question round and finishes with the final results", () => {
+    it("plays a single question round and finishes with the final results and the game record", () => {
       const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]);
 
       const result = run(quiz, ["timer"]);
@@ -197,11 +218,15 @@ describe("QuizOrchestrator", () => {
       expect(result.names).toEqual([
         "PostRoundStart",
         "PostQuestion",
+        "CloseQuestion",
         "SendQuestionSummary",
         "ShowRoundResults",
         "ShowFinalResults",
+        "RecordGame",
       ]);
       expect(result.remaining).toEqual([]);
+      expect(result.last("CloseQuestion").questionMessageId).toBe("msg-2");
+      expect(result.statuses.at(-1)!.phase).toBe("finished");
     });
 
     it("times each question by the round's question time, falling back to the question's own", () => {
@@ -212,12 +237,12 @@ describe("QuizOrchestrator", () => {
 
       const result = run(quiz, ["timer", "timer", "timer"]);
 
-      const fireTimes = result.timers.map((t) => t.fireAt!.getTime() - startTime.getTime());
-      // Question 1, the pause after round 1, question 2.
-      expect(fireTimes).toEqual([3000, 5000, 7000]);
+      const questionTimers = result.races.filter((race) => race.some((t) => t.name === QuizEvent.Answer)).map((race) => race[0]!);
+      expect(questionTimers.map((t) => t.fireAt!.getTime() - startTime)).toEqual([3000, 3000 + 5000 + 7000]);
+      expect(result.last("PostQuestion").questionEndsAt).toBe(startTime + 3000 + 5000 + 7000);
     });
 
-    it("scores one point for each user's first correct answer and ignores repeats", () => {
+    it("scores each player's first correct answer and ignores repeats", () => {
       const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]);
 
       const result = run(quiz, [
@@ -230,30 +255,43 @@ describe("QuizOrchestrator", () => {
       const summary = result.last("SendQuestionSummary");
       expect(summary.answeredUsersForQuestion).toEqual(["user1", "user2"]);
       expect(summary.correctUsersForQuestion).toEqual(["user1"]);
-      expect(result.last("ShowRoundResults").roundScores).toEqual({ user1: 1, user2: 0 });
-      expect(result.last("ShowFinalResults").totalScores).toEqual({ user1: 1, user2: 0 });
+      expect(result.last("ShowRoundResults").roundScores).toEqual({ user1: 100, user2: 0 });
+      expect(result.last("ShowFinalResults").totalScores).toEqual({ user1: 100, user2: 0 });
+    });
+
+    it("gives faster answers more points with the speed bonus, not counting a pause", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1", 10000)] }], {
+        rules: { speedBonus: true, streakBonus: false, confidence: false, tieBreaker: false },
+      });
+
+      const result = run(quiz, [
+        answer("q1", "fast", true, 0),
+        { event: QuizEvent.Pause, afterMs: 1000 },
+        { event: QuizEvent.Resume, afterMs: 60_000 },
+        answer("q1", "slow", true, 4000),
+        "timer",
+      ]);
+
+      // "slow" answered 5 seconds of open time into a 10-second question, so scores three quarters.
+      expect(result.last("ShowFinalResults").totalScores).toEqual({ fast: 100, slow: 75 });
     });
 
     it("ignores an answer for a different question", () => {
       const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]);
-
       const result = run(quiz, [answer("other", "user1", true), "timer"]);
-
       expect(result.last("ShowFinalResults").totalScores).toEqual({});
     });
 
     it("ignores an event that is not an answer", () => {
       const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]);
-
       const result = run(quiz, [{ event: QuizEvent.Answer, result: "garbage" }, "timer"]);
-
       expect(result.last("ShowFinalResults").totalScores).toEqual({});
     });
 
-    it("adds each round's scores to the game totals and resets the round scores", () => {
+    it("adds each round's scores to the game totals, with the round's multiplier", () => {
       const quiz = createQuizState([
         { name: "Round A", questions: [createQuestion("q1")] },
-        { name: "Round B", questions: [createQuestion("q2")] },
+        { name: "Round B", pointsMultiplier: 2, questions: [createQuestion("q2")] },
       ]);
 
       const result = run(quiz, [
@@ -265,13 +303,13 @@ describe("QuizOrchestrator", () => {
         "timer",
       ]);
 
-      const roundResults = result.activities.filter((a) => a.name === "ShowRoundResults").map((a) => a.input);
+      const roundResults = result.all("ShowRoundResults");
       expect(roundResults[0].roundIndex).toBe(0);
-      expect(roundResults[0].roundScores).toEqual({ user1: 1 });
-      expect(roundResults[0].totalScores).toEqual({ user1: 1 });
+      expect(roundResults[0].roundScores).toEqual({ user1: 100 });
+      expect(roundResults[0].totalScores).toEqual({ user1: 100 });
       expect(roundResults[1].roundIndex).toBe(1);
-      expect(roundResults[1].roundScores).toEqual({ user2: 1, user1: 1 });
-      expect(roundResults[1].totalScores).toEqual({ user1: 2, user2: 1 });
+      expect(roundResults[1].roundScores).toEqual({ user2: 200, user1: 200 });
+      expect(roundResults[1].totalScores).toEqual({ user1: 300, user2: 200 });
       expect(result.names.filter((n) => n === "PostRoundStart")).toHaveLength(2);
     });
 
@@ -302,20 +340,138 @@ describe("QuizOrchestrator", () => {
 
       const result = run(quiz, ["timer", "timer", "timer", "timer", "timer"]);
 
-      const messages = result.activities.filter((a) => a.name === "PostInterQuestionMessage");
-      expect(messages.map((m) => m.input.message.messageId)).toEqual(["m1", "m2"]);
-      expect(messages[0]!.input.channelId).toBe("channel1");
+      const messages = result.all("PostInterQuestionMessage");
+      expect(messages.map((m) => m.message.messageId)).toEqual(["m1", "m2"]);
+      expect(messages[0]!.channelId).toBe("channel1");
+    });
+
+    it("reveals privately only when players answered with a token", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1"), createQuestion("q2")] }]);
+      const result = run(quiz, [answer("q1", "user1", true), "timer", "timer", "timer"]);
+      expect(result.names.filter((n) => n === "RevealToPlayers")).toHaveLength(1);
+      expect(result.last("RevealToPlayers").answers[0].token).toBe("tok-user1");
+    });
+  });
+
+  describe("live updates", () => {
+    it("refreshes the answer count only when it has changed", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1", 30000)] }]);
+
+      const result = run(quiz, ["tick", answer("q1", "user1", true), "tick", "tick", "timer"]);
+
+      expect(result.names.filter((n) => n === "UpdateQuestionStatus")).toHaveLength(1);
+      expect(result.last("UpdateQuestionStatus").answers).toHaveLength(1);
+      // Each refresh timer that fires is replaced, and the last one is cancelled when the question closes.
+      const refreshTimers = result.timers.filter((t) => t.fireAt!.getTime() % StatusRefreshMs === 0 && t !== result.timers[0]);
+      expect(refreshTimers.at(-1)!.cancel).toHaveBeenCalled();
+    });
+
+    it("adds time when the quizmaster extends the question", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1", 10000)] }]);
+
+      const result = run(quiz, [{ event: QuizEvent.Extend, result: { seconds: 15 } }, "timer"]);
+
+      expect(result.timers[0]!.cancel).toHaveBeenCalled();
+      expect(result.last("UpdateQuestionStatus").questionEndsAt).toBe(startTime + 25000);
+      expect(result.races[1]![0]!.fireAt!.getTime()).toBe(startTime + 25000);
+    });
+
+    it("caps an extend and defaults it to ten seconds", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1", 10000)] }]);
+      const result = run(quiz, [
+        { event: QuizEvent.Extend, result: { seconds: 9999 } },
+        { event: QuizEvent.Extend, result: {} },
+        "timer",
+      ]);
+      expect(result.last("UpdateQuestionStatus").questionEndsAt).toBe(startTime + 10000 + 120000 + 10000);
+    });
+
+    it("pauses the clock and resumes with the time that was left", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1", 10000)] }]);
+
+      const result = run(quiz, [
+        { event: QuizEvent.Pause, afterMs: 4000 },
+        { event: QuizEvent.Resume, afterMs: 30000 },
+        "timer",
+      ]);
+
+      const updates = result.all("UpdateQuestionStatus");
+      expect(updates[0].paused).toBe(true);
+      expect(updates[1].paused).toBe(false);
+      expect(updates[1].questionEndsAt).toBe(startTime + 4000 + 30000 + 6000);
+      // While paused only the quizmaster's events are waited on.
+      expect(result.races[1]!.some((t) => t.kind === "timer")).toBe(false);
+      expect(result.statuses.map((s) => s.phase)).toContain("paused");
+    });
+
+    it("can stop or move on while paused", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1"), createQuestion("q2")] }]);
+      const stopped = run(quiz, [{ event: QuizEvent.Pause }, cancel]);
+      expect(stopped.names).not.toContain("CloseQuestion");
+
+      const moved = run(createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]), [{ event: QuizEvent.Pause }, next]);
+      expect(moved.names).toContain("SendQuestionSummary");
+    });
+  });
+
+  describe("formats", () => {
+    it("ends a last-one-standing game once one player is left", () => {
+      const quiz = createQuizState(
+        [
+          { name: "A", questions: [createQuestion("q1"), createQuestion("q2")] },
+          { name: "B", questions: [createQuestion("q3")] },
+        ],
+        { format: "lastStanding" },
+      );
+
+      const result = run(quiz, [answer("q1", "user1", true), answer("q1", "user2", false), "timer"]);
+
+      expect(result.last("SendQuestionSummary").lastEliminated).toEqual(["user2"]);
+      expect(result.names.filter((n) => n === "PostQuestion")).toHaveLength(1);
+      expect(result.names.slice(-3)).toEqual(["ShowRoundResults", "ShowFinalResults", "RecordGame"]);
+    });
+
+    it("plays a sudden-death question between tied leaders, and the fastest right answer wins", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }], {
+        rules: { speedBonus: false, streakBonus: false, confidence: false, tieBreaker: true },
+        spareQuestions: [createQuestion("spare")],
+      });
+
+      const result = run(quiz, [
+        answer("q1", "user1", true),
+        answer("q1", "user2", true),
+        "timer",
+        answer("spare", "user3", true, 100),
+        answer("spare", "user2", true, 200),
+        answer("spare", "user1", true, 300),
+        "timer",
+      ]);
+
+      expect(result.last("PostTieBreak").onlyUserIds).toEqual(["user1", "user2"]);
+      const final = result.last("ShowFinalResults");
+      expect(final.tieBreakWinner).toBe("user2");
+      expect(final.totalScores).toEqual({ user1: 100, user2: 101 });
+      expect(final.onlyUserIds).toBeUndefined();
+    });
+
+    it("skips the tie-breaker when there is no spare question", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }], {
+        rules: { speedBonus: false, streakBonus: false, confidence: false, tieBreaker: true },
+      });
+      const result = run(quiz, [answer("q1", "user1", true), answer("q1", "user2", true), "timer"]);
+      expect(result.names).not.toContain("PostTieBreak");
     });
   });
 
   describe("quizmaster controls", () => {
-    it("stops without results when cancelled during a question, and cancels the question timer", () => {
+    it("stops without results when cancelled during a question, and cancels both timers", () => {
       const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]);
 
       const result = run(quiz, [cancel]);
 
       expect(result.names).toEqual(["PostRoundStart", "PostQuestion"]);
       expect(result.timers[0]!.cancel).toHaveBeenCalled();
+      expect(result.timers[1]!.cancel).toHaveBeenCalled();
     });
 
     it("closes the question early on next and still reveals the answer", () => {
@@ -335,10 +491,9 @@ describe("QuizOrchestrator", () => {
 
       const result = run(quiz, [skipRound, "timer", "timer"]);
 
-      const shown = result.activities.filter((a) => a.name === "PostQuestion").map((a) => a.input.currentQuestionId);
-      expect(shown).toEqual(["q1", "q3"]);
+      expect(result.all("PostQuestion").map((q) => q.currentQuestionId)).toEqual(["q1", "q3"]);
       expect(result.names.filter((n) => n === "ShowRoundResults")).toHaveLength(2);
-      expect(result.names.at(-1)).toBe("ShowFinalResults");
+      expect(result.names.at(-2)).toBe("ShowFinalResults");
     });
 
     it("ends the round on skip_round during the pause between questions", () => {
@@ -347,8 +502,8 @@ describe("QuizOrchestrator", () => {
       const result = run(quiz, ["timer", skipRound]);
 
       expect(result.names.filter((n) => n === "PostQuestion")).toHaveLength(1);
-      expect(result.names.slice(-2)).toEqual(["ShowRoundResults", "ShowFinalResults"]);
-      expect(result.timers[1]!.cancel).toHaveBeenCalled();
+      expect(result.names.slice(-3)).toEqual(["ShowRoundResults", "ShowFinalResults", "RecordGame"]);
+      expect(result.timers.at(-1)!.cancel).toHaveBeenCalled();
     });
 
     it("stops without final results when cancelled between questions", () => {
@@ -382,10 +537,9 @@ describe("QuizOrchestrator", () => {
 
       const result = run(quiz, ["timer", next, "timer", next, "timer"]);
 
-      // Only the three question timers exist; the pauses wait on events alone.
-      expect(result.timers).toHaveLength(3);
       expect(result.races[1]!.some((t) => t.kind === "timer")).toBe(false);
-      expect(result.names.at(-1)).toBe("ShowFinalResults");
+      expect(result.races[3]!.some((t) => t.kind === "timer")).toBe(false);
+      expect(result.names.at(-2)).toBe("ShowFinalResults");
     });
 
     it("keeps an unanswered next event for the following wait instead of creating another", () => {
@@ -393,7 +547,6 @@ describe("QuizOrchestrator", () => {
 
       const result = run(quiz, ["timer", "timer", "timer"]);
 
-      // One wait per event name is enough while none of them has fired.
       const nextWaits = result.events.filter((e) => e.name === QuizEvent.NextQuestion);
       expect(nextWaits).toHaveLength(1);
       expect(result.races.every((race) => race.includes(nextWaits[0]!))).toBe(true);
@@ -411,9 +564,7 @@ describe("QuizOrchestrator", () => {
   describe("activities", () => {
     const question = createQuestion("q1");
     const roundQuiz = () =>
-      createQuizState([{ name: "Bank", questions: [createQuestion("q0"), question] }], {
-        currentQuestionId: "q1",
-      });
+      createQuizState([{ name: "Bank", questions: [createQuestion("q0"), question] }], { currentQuestionId: "q1" });
 
     it("PostRoundStart announces the round", async () => {
       const input = roundQuiz();
@@ -422,18 +573,29 @@ describe("QuizOrchestrator", () => {
       expect(postRoundStart).toHaveBeenCalledWith(Config.rest, input);
     });
 
-    it("PostQuestion posts the current question", async () => {
+    it("PostQuestion posts the current question and returns what was posted", async () => {
+      vi.mocked(postQuestion).mockResolvedValue({ messageId: "m" });
       const input = roundQuiz();
-      await PostQuestion(input, { invocationId: "inv-1" } as never);
-      expect(postQuestion).toHaveBeenCalledWith(Config.rest, Config.imageStorage, "channel1", "inv-1", question);
+      expect(await PostQuestion(input, {} as never)).toEqual({ messageId: "m" });
+      expect(postQuestion).toHaveBeenCalledWith(Config.rest, Config.imageStorage, input, question, 2);
     });
 
     it("PostQuestion logs and returns when the question is not in the round", async () => {
       const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-      await PostQuestion({ ...roundQuiz(), currentQuestionId: "missing" }, { invocationId: "inv-1" } as never);
+      expect(await PostQuestion({ ...roundQuiz(), currentQuestionId: "missing" }, {} as never)).toBeUndefined();
       expect(postQuestion).not.toHaveBeenCalled();
       expect(spy).toHaveBeenCalled();
       spy.mockRestore();
+    });
+
+    it("UpdateQuestionStatus and CloseQuestion edit the current question", async () => {
+      const input = roundQuiz();
+      await UpdateQuestionStatus(input, {} as never);
+      await CloseQuestion(input, {} as never);
+      await UpdateQuestionStatus({ ...input, currentQuestionId: undefined }, {} as never);
+      expect(updateQuestionStatus).toHaveBeenCalledTimes(1);
+      expect(updateQuestionStatus).toHaveBeenCalledWith(Config.rest, input, question, 2);
+      expect(closeQuestion).toHaveBeenCalledWith(Config.rest, input, question, 2);
     });
 
     it("SendQuestionSummary passes the question number within the round", async () => {
@@ -447,6 +609,16 @@ describe("QuizOrchestrator", () => {
       await SendQuestionSummary({ ...roundQuiz(), currentQuestionId: undefined }, {} as never);
       expect(sendQuestionSummary).not.toHaveBeenCalled();
       spy.mockRestore();
+    });
+
+    it("RevealToPlayers, PostTieBreak and RecordGame pass the state on", async () => {
+      const input = roundQuiz();
+      await RevealToPlayers(input, {} as never);
+      await PostTieBreak(input, {} as never);
+      await RecordGame(input, {} as never);
+      expect(revealToPlayers).toHaveBeenCalledWith(Config.rest, input, question);
+      expect(postTieBreak).toHaveBeenCalledWith(Config.rest, input);
+      expect(recordGame).toHaveBeenCalledWith(input);
     });
 
     it("PostInterQuestionMessage posts the message", async () => {

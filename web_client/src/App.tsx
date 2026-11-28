@@ -9,6 +9,8 @@ import { GuildsPage } from "@/pages/GuildsPage";
 import { QuestionBanksPage } from "@/pages/QuestionBanksPage";
 import { EditQuestionBankPage } from "@/pages/EditQuestionBankPage";
 import { GuildSettingsPage } from "@/pages/GuildSettingsPage";
+import { LiveQuizPage } from "@/pages/LiveQuizPage";
+import { HistoryPage } from "@/pages/HistoryPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -49,6 +51,22 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <EditQuestionBankPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/guilds/:guildId/live"
+                element={
+                  <ProtectedRoute>
+                    <LiveQuizPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/guilds/:guildId/history"
+                element={
+                  <ProtectedRoute>
+                    <HistoryPage />
                   </ProtectedRoute>
                 }
               />

@@ -6,6 +6,7 @@ import type {
 import {
   generateErrorResponse,
   generateOptionMissingErrorResponse,
+  getBooleanOptionValue,
   getIntegerOptionValue,
   getOptionValue,
 } from "../../util/interactionHelpers.js";
@@ -65,6 +66,24 @@ export class StartQuizCommand implements IDiscordCommand {
           .setDescription("Only play this round of the bank")
           .setMinValue(1)
           .setRequired(false),
+      )
+      .addIntegerOption((option) =>
+        option
+          .setName("count")
+          .setDescription("Play this many random questions from the bank as one round")
+          .setMinValue(1)
+          .setMaxValue(100)
+          .setRequired(false),
+      )
+      .addStringOption((option) =>
+        option
+          .setName("tag")
+          .setDescription("Only play questions with this tag")
+          .setMaxLength(50)
+          .setRequired(false),
+      )
+      .addBooleanOption((option) =>
+        option.setName("shuffle").setDescription("Shuffle the questions in each round").setRequired(false),
       );
   }
 
@@ -91,7 +110,8 @@ export class StartQuizCommand implements IDiscordCommand {
       const mode = getOptionValue(interaction.data.options, "mode");
       const advanceMode = Object.values(QuizAdvanceMode).find((m) => m === mode);
       const questionSelection = getOptionValue(interaction.data.options, "questions");
-      const round = getIntegerOptionValue(interaction.data.options, "round");
+      const options = interaction.data.options;
+      const round = getIntegerOptionValue(options, "round");
 
       const quizManager = await this.quizStateManager.getQuizManager(guildId);
       return await quizManager.startQuiz({
@@ -101,6 +121,10 @@ export class StartQuizCommand implements IDiscordCommand {
         advanceMode,
         questionSelection,
         round,
+        randomCount: getIntegerOptionValue(options, "count"),
+        tag: getOptionValue(options, "tag"),
+        shuffle: getBooleanOptionValue(options, "shuffle"),
+        locale: interaction.guild_locale,
       });
     } catch (error) {
       return generateErrorResponse(error as Error);

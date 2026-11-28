@@ -4,65 +4,48 @@ import { Routes } from "discord-api-types/v10";
 import { QuizState } from "../../src/handlers/quizState.interfaces.js";
 import { Question } from "../../src/question.interfaces.js";
 import {
-  postQuestion,
+  closeQuestion,
   postInterQuestionMessage,
+  postQuestion,
   postRoundStart,
+  postTieBreak,
+  revealToPlayers,
   sendQuestionSummary,
   showFinalResults,
   showRoundResults,
+  updateQuestionStatus,
 } from "../../src/handlers/quizStateManager.js";
 import {
   buildFinalResultsMessage,
+  buildQuestionMessage,
   buildRoundResultsMessage,
   buildRoundStartMessage,
+  buildSummaryMessage,
+  buildTieBreakMessage,
 } from "../../src/handlers/quizMessages.js";
 import { QuizImageStorage } from "../../src/util/quizImageStorage.js";
+import { makeQuizState } from "../helpers/quizStateFactory.js";
 
 vi.mock("../../src/util/quizImageStorage.js");
 vi.mock("../../src/util/answerImageComposer.js", () => ({
   composeAnswerGrid: vi.fn(),
 }));
 
-describe("Quiz Functions", () => {
+describe("quizStateManager", () => {
   let rest: REST;
   let imageStorage: QuizImageStorage;
   let quiz: QuizState;
   let question: Question;
 
-  let mockRestPost = vi.fn();
-  let mockGetExplanationImagePresignedUrl = vi.fn();
-  let mockGetQuestionImagePresignedUrl = vi.fn();
-
   beforeEach(() => {
     vi.clearAllMocks();
-    mockRestPost = vi.fn();
-    mockGetExplanationImagePresignedUrl = vi.fn();
-    mockGetQuestionImagePresignedUrl = vi.fn();
-
     rest = new REST();
+    rest.post = vi.fn().mockResolvedValue({ id: "message-1" });
+    rest.patch = vi.fn().mockResolvedValue({});
     imageStorage = new QuizImageStorage();
+    imageStorage.getExplanationImagePresignedUrl = vi.fn().mockResolvedValue("https://example.com/explain");
+    imageStorage.getQuestionImagePresignedUrl = vi.fn().mockResolvedValue("https://example.com/question");
 
-    rest.post = mockRestPost;
-
-    imageStorage.getExplanationImagePresignedUrl =
-      mockGetExplanationImagePresignedUrl;
-    imageStorage.getQuestionImagePresignedUrl =
-      mockGetQuestionImagePresignedUrl;
-
-    quiz = {
-      answeredUsersForQuestion: [],
-      currentQuestionId: undefined,
-      guildId: "123",
-      rounds: [],
-      roundIndex: 0,
-      correctUsersForQuestion: ["user1", "user2"],
-      channelId: "channel-id",
-      roundScores: { user1: 2, user2: 1 },
-      totalScores: { user1: 10, user2: 8, user3: 5 },
-      advanceMode: "auto",
-      summaryDurationMs: 5000,
-      interQuestionMessages: [],
-    };
     question = {
       questionShowTimeMs: 10,
       questionId: "questionId",
@@ -77,132 +60,119 @@ describe("Quiz Functions", () => {
       explanationImagePartitionKey: "explanationImage",
       imagePartitionKey: "questionImage",
     };
+    quiz = makeQuizState({
+      channelId: "channel-id",
+      rounds: [{ name: "Geography", questions: [question] }],
+      currentQuestionId: "questionId",
+      correctUsersForQuestion: ["user1", "user2"],
+      roundScores: { user1: 2, user2: 1 },
+      totalScores: { user1: 10, user2: 8, user3: 5 },
+      questionEndsAt: 1_700_000_000_000,
+    });
   });
 
-  it("should return if no correct answer is found", async () => {
-    // Set the correctAnswerId to an ID that doesn't exist in the question.answers array
-    question.correctAnswerId = "nonexistent-id";
+  it("posts the question with its picture and returns the message ID", async () => {
+    const posted = await postQuestion(rest, imageStorage, quiz, question, 1);
 
-    // Mock the getExplanationImagePresignedUrl method
-    mockGetExplanationImagePresignedUrl.mockResolvedValue(
-      "https://example.com/ImageUrl",
-    );
+    expect(posted).toEqual({ messageId: "message-1", imageUrl: "https://example.com/question" });
+    expect(rest.post).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), {
+      body: buildQuestionMessage(quiz, question, 1, "open", "https://example.com/question"),
+    });
+  });
 
-    // Call the sendQuestionSummary function
+  it("posts a question without a picture when it has none", async () => {
+    const plain = { ...question, imagePartitionKey: undefined };
+    const posted = await postQuestion(rest, imageStorage, quiz, plain, 1);
+    expect(posted.imageUrl).toBeUndefined();
+    expect(imageStorage.getQuestionImagePresignedUrl).not.toHaveBeenCalled();
+  });
+
+  it("refreshes, pauses and closes the posted question, keeping its picture", async () => {
+    quiz.questionMessageId = "message-1";
+    quiz.questionImageUrl = "https://example.com/question";
+    const route = Routes.channelMessage("channel-id", "message-1");
+
+    await updateQuestionStatus(rest, quiz, question, 1);
+    quiz.paused = true;
+    await updateQuestionStatus(rest, quiz, question, 1);
+    await closeQuestion(rest, quiz, question, 1);
+
+    expect(vi.mocked(rest.patch).mock.calls).toEqual([
+      [route, { body: buildQuestionMessage({ ...quiz, paused: false }, question, 1, "open", "https://example.com/question") }],
+      [route, { body: buildQuestionMessage(quiz, question, 1, "paused", "https://example.com/question") }],
+      [route, { body: buildQuestionMessage(quiz, question, 1, "closed", "https://example.com/question") }],
+    ]);
+  });
+
+  it("does not edit when the question was never posted", async () => {
+    await closeQuestion(rest, quiz, question, 1);
+    expect(rest.patch).not.toHaveBeenCalled();
+  });
+
+  it("sends the reveal with the explanation picture", async () => {
     await sendQuestionSummary(rest, imageStorage, question, quiz, 1);
 
-    // Expect that rest.post was not called since there was no correct answer
-    expect(mockRestPost).not.toHaveBeenCalled();
+    expect(rest.post).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), {
+      body: buildSummaryMessage(quiz, question, 1, "https://example.com/explain"),
+    });
   });
 
-  it("should send question summary", async () => {
-    mockGetExplanationImagePresignedUrl.mockResolvedValue(
-      "https://example.com/ImageUrl",
-    );
-
-    await sendQuestionSummary(rest, imageStorage, question, quiz, 1);
-
-    expect(mockRestPost).toHaveBeenCalledWith(
-      Routes.channelMessages("channel-id"),
-      {
-        body: {
-          embeds: [
-            {
-              title: "Summary for Question 1",
-              description:
-                "2 user(s) answered correctly!\nThe correct answer was: Paris\nExplanation: Paris is the capital of France.",
-              image: {
-                url: "https://example.com/ImageUrl",
-              },
-            },
-          ],
-        },
-      },
-    );
+  it("sends the reveal without a picture when there is none", async () => {
+    await sendQuestionSummary(rest, imageStorage, { ...question, explanationImagePartitionKey: undefined }, quiz, 1);
+    expect(imageStorage.getExplanationImagePresignedUrl).not.toHaveBeenCalled();
   });
 
-  it("should post question", async () => {
-    mockGetQuestionImagePresignedUrl.mockResolvedValue(
-      "https://example.com/ImageUrl",
-    );
+  it("edits each player's own answer confirmation without the bot token", async () => {
+    quiz.answers = [
+      { userId: "user1", answerId: "1", elapsedMs: 100, token: "tok1", applicationId: "app" },
+      { userId: "user9", answerId: "2", elapsedMs: 100 },
+    ];
+    quiz.correctUsersForQuestion = ["user1"];
+    quiz.lastPoints = { user1: 100 };
 
-    await postQuestion(
-      rest,
-      imageStorage,
-      "channel-id",
-      "interaction-id",
-      question,
-    );
+    await revealToPlayers(rest, quiz, question);
 
-    expect(mockRestPost).toHaveBeenCalledWith(
-      Routes.channelMessages("channel-id"),
-      {
-        body: {
-          embeds: [
-            {
-              title: "Quiz Question",
-              description:
-                "**Question**: What is the capital of France?\nA: Paris\nB: London\nC: Berlin",
-              footer: {
-                text: "Select the correct answer by clicking the buttons below.",
-              },
-              image: {
-                url: "https://example.com/ImageUrl",
-              },
-            },
-          ],
-          components: [
-            {
-              type: 1,
-              components: [
-                {
-                  type: 2,
-                  style: 1,
-                  custom_id: "answer_interaction-id_1",
-                  label: "A",
-                },
-                {
-                  type: 2,
-                  style: 1,
-                  custom_id: "answer_interaction-id_2",
-                  label: "B",
-                },
-                {
-                  type: 2,
-                  style: 1,
-                  custom_id: "answer_interaction-id_3",
-                  label: "C",
-                },
-              ],
-            },
-          ],
-        },
-      },
-    );
+    expect(rest.patch).toHaveBeenCalledTimes(1);
+    expect(rest.patch).toHaveBeenCalledWith(Routes.webhookMessage("app", "tok1", "@original"), {
+      body: { content: "✅ You answered A · Paris — right! +100 points" },
+      auth: false,
+    });
+  });
+
+  it("keeps going when a player's confirmation can no longer be edited", async () => {
+    quiz.answers = [
+      { userId: "user1", answerId: "1", elapsedMs: 1, token: "old", applicationId: "app" },
+      { userId: "user2", answerId: "1", elapsedMs: 1, token: "new", applicationId: "app" },
+    ];
+    rest.patch = vi.fn().mockRejectedValueOnce(new Error("Unknown Webhook")).mockResolvedValue({});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await revealToPlayers(rest, quiz, question);
+
+    expect(rest.patch).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("user1"));
   });
 
   it("should post the final results with the top three", async () => {
     await showFinalResults(rest, quiz);
-
-    expect(mockRestPost).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), {
-      body: buildFinalResultsMessage(quiz.totalScores),
-    });
+    expect(rest.post).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), { body: buildFinalResultsMessage(quiz) });
   });
 
   it("should post the round results with the round scores and game totals", async () => {
-    quiz.rounds = [{ name: "Geography", questions: [question] }];
-
     await showRoundResults(rest, quiz);
-
-    expect(mockRestPost).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), {
-      body: buildRoundResultsMessage(quiz.rounds[0]!, 1, quiz.roundScores, quiz.totalScores),
-    });
+    expect(rest.post).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), { body: buildRoundResultsMessage(quiz) });
   });
 
   it("should not post round results when the round does not exist", async () => {
+    quiz.rounds = [];
     await showRoundResults(rest, quiz);
+    expect(rest.post).not.toHaveBeenCalled();
+  });
 
-    expect(mockRestPost).not.toHaveBeenCalled();
+  it("announces a tie-breaker", async () => {
+    quiz.onlyUserIds = ["user1", "user2"];
+    await postTieBreak(rest, quiz);
+    expect(rest.post).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), { body: buildTieBreakMessage(quiz) });
   });
 
   it("should announce the round using the first question's time when the round has none", async () => {
@@ -214,208 +184,64 @@ describe("Quiz Functions", () => {
 
     await postRoundStart(rest, quiz);
 
-    expect(mockRestPost).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), {
-      body: buildRoundStartMessage(quiz.rounds[1]!, 2, 2, question.questionShowTimeMs),
+    expect(rest.post).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), {
+      body: buildRoundStartMessage("en", quiz.rounds[1]!, 2, 2, question.questionShowTimeMs),
     });
   });
 
   it("should not announce a round with no questions", async () => {
     quiz.rounds = [{ name: "Empty", questions: [] }];
-
     await postRoundStart(rest, quiz);
-
-    expect(mockRestPost).not.toHaveBeenCalled();
+    expect(rest.post).not.toHaveBeenCalled();
   });
 
-  it("should prefix the summary title with the round in a multi-round game", async () => {
-    quiz.rounds = [
-      { name: "One", questions: [question] },
-      { name: "Two", questions: [question] },
-    ];
-    quiz.roundIndex = 1;
-    question.explanationImagePartitionKey = undefined;
+  describe("questions with answer pictures", () => {
+    const withAnswerImages: Question = {
+      questionShowTimeMs: 10,
+      questionId: "questionId",
+      question: "Which image is correct?",
+      answers: [
+        { answerId: "1", answer: "Option A", imagePartitionKey: "img1" },
+        { answerId: "2", answer: "Option B", imagePartitionKey: "img2" },
+      ],
+      correctAnswerId: "1",
+    };
 
-    await sendQuestionSummary(rest, imageStorage, question, quiz, 3);
-
-    expect(mockRestPost).toHaveBeenCalledWith(
-      Routes.channelMessages("channel-id"),
-      expect.objectContaining({
-        body: { embeds: [expect.objectContaining({ title: "Round 2 · Summary for Question 3" })] },
-      }),
-    );
-  });
-
-  it("should handle question summary without explanation", async () => {
-    question.explanation = "";
-
-    await sendQuestionSummary(rest, imageStorage, question, quiz, 1);
-
-    expect(mockRestPost).toHaveBeenCalledWith(
-      Routes.channelMessages("channel-id"),
-      {
-        body: {
-          embeds: [
-            {
-              title: "Summary for Question 1",
-              description:
-                "2 user(s) answered correctly!\nThe correct answer was: Paris",
-            },
-          ],
-        },
-      },
-    );
-  });
-
-  describe("postQuestion with answer images", () => {
-    it("should compose answer grid when answers have images", async () => {
+    it("composes the answer pictures into one grid", async () => {
       const { composeAnswerGrid } = await import("../../src/util/answerImageComposer.js");
-      const mockComposeAnswerGrid = vi.mocked(composeAnswerGrid);
       const gridBuffer = Buffer.from("grid-image-data");
-      mockComposeAnswerGrid.mockResolvedValue(gridBuffer);
+      vi.mocked(composeAnswerGrid).mockResolvedValue(gridBuffer);
+      imageStorage.uploadImageBuffer = vi.fn().mockResolvedValue(undefined);
+      imageStorage.getPresignedUrl = vi.fn().mockResolvedValue("https://example.com/grid.jpg");
 
-      const mockUploadImageBuffer = vi.fn().mockResolvedValue(undefined);
-      const mockGetPresignedUrl = vi.fn().mockResolvedValue("https://example.com/grid.jpg");
-      imageStorage.uploadImageBuffer = mockUploadImageBuffer;
-      imageStorage.getPresignedUrl = mockGetPresignedUrl;
+      const posted = await postQuestion(rest, imageStorage, quiz, withAnswerImages, 1);
 
-      const questionWithAnswerImages: Question = {
-        questionShowTimeMs: 10,
-        questionId: "questionId",
-        question: "Which image is correct?",
-        answers: [
-          { answerId: "1", answer: "Option A", imagePartitionKey: "img1" },
-          { answerId: "2", answer: "Option B", imagePartitionKey: "img2" },
-        ],
-        correctAnswerId: "1",
-      };
-
-      await postQuestion(
-        rest,
-        imageStorage,
-        "channel-id",
-        "interaction-id",
-        questionWithAnswerImages,
-      );
-
-      expect(mockComposeAnswerGrid).toHaveBeenCalledWith(
-        questionWithAnswerImages.answers,
-        "questionId",
-        imageStorage,
-      );
-      expect(mockUploadImageBuffer).toHaveBeenCalledWith(
-        gridBuffer,
-        "AnswerImage",
-        "questionId-answer-grid.jpg",
-      );
-      expect(mockGetPresignedUrl).toHaveBeenCalledWith(
-        "AnswerImage",
-        "questionId-answer-grid",
-      );
-      expect(mockRestPost).toHaveBeenCalledWith(
-        Routes.channelMessages("channel-id"),
-        expect.objectContaining({
-          body: expect.objectContaining({
-            embeds: [
-              expect.objectContaining({
-                image: { url: "https://example.com/grid.jpg" },
-              }),
-            ],
-          }),
-        }),
-      );
+      expect(composeAnswerGrid).toHaveBeenCalledWith(withAnswerImages.answers, "questionId", imageStorage);
+      expect(imageStorage.uploadImageBuffer).toHaveBeenCalledWith(gridBuffer, "AnswerImage", "questionId-answer-grid.jpg");
+      expect(imageStorage.getPresignedUrl).toHaveBeenCalledWith("AnswerImage", "questionId-answer-grid");
+      expect(posted.imageUrl).toBe("https://example.com/grid.jpg");
     });
 
-    it("should handle composeAnswerGrid error gracefully", async () => {
+    it("still posts the question when the grid fails", async () => {
       const { composeAnswerGrid } = await import("../../src/util/answerImageComposer.js");
-      const mockComposeAnswerGrid = vi.mocked(composeAnswerGrid);
-      mockComposeAnswerGrid.mockRejectedValue(new Error("Grid composition failed"));
-
+      vi.mocked(composeAnswerGrid).mockRejectedValue(new Error("Grid composition failed"));
       const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-      const questionWithAnswerImages: Question = {
-        questionShowTimeMs: 10,
-        questionId: "questionId",
-        question: "Which image is correct?",
-        answers: [
-          { answerId: "1", answer: "Option A", imagePartitionKey: "img1" },
-          { answerId: "2", answer: "Option B", imagePartitionKey: "img2" },
-        ],
-        correctAnswerId: "1",
-      };
+      const posted = await postQuestion(rest, imageStorage, quiz, withAnswerImages, 1);
 
-      await postQuestion(
-        rest,
-        imageStorage,
-        "channel-id",
-        "interaction-id",
-        questionWithAnswerImages,
-      );
-
-      expect(consoleSpy).toHaveBeenCalledWith(
-        expect.stringContaining("Failed to compose answer grid"),
-      );
-      // Should still post the question, just without the image
-      expect(mockRestPost).toHaveBeenCalled();
-      consoleSpy.mockRestore();
-    });
-  });
-
-  describe("postQuestion with no images at all", () => {
-    it("should post question without any image when neither answer images nor question image exist", async () => {
-      const questionNoImages: Question = {
-        questionShowTimeMs: 10,
-        questionId: "questionId",
-        question: "What is 1 + 1?",
-        answers: [
-          { answerId: "1", answer: "1" },
-          { answerId: "2", answer: "2" },
-        ],
-        correctAnswerId: "2",
-      };
-
-      await postQuestion(
-        rest,
-        imageStorage,
-        "channel-id",
-        "interaction-id",
-        questionNoImages,
-      );
-
-      expect(mockRestPost).toHaveBeenCalledWith(
-        Routes.channelMessages("channel-id"),
-        expect.objectContaining({
-          body: expect.objectContaining({
-            embeds: [
-              expect.not.objectContaining({
-                image: expect.anything(),
-              }),
-            ],
-          }),
-        }),
-      );
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining("Failed to compose answer grid"));
+      expect(posted.imageUrl).toBeUndefined();
+      expect(rest.post).toHaveBeenCalled();
     });
   });
 
   describe("postInterQuestionMessage", () => {
     it("should post a message with text content", async () => {
-      await postInterQuestionMessage(rest, "channel-id", {
-        messageId: "m1",
-        content: "Fun fact: The sky is blue!",
-      });
+      await postInterQuestionMessage(rest, "channel-id", { messageId: "m1", content: "Fun fact: The sky is blue!" });
 
-      expect(mockRestPost).toHaveBeenCalledWith(
-        Routes.channelMessages("channel-id"),
-        {
-          body: {
-            embeds: [
-              {
-                title: "Did you know?",
-                description: "Fun fact: The sky is blue!",
-              },
-            ],
-          },
-        },
-      );
+      expect(rest.post).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), {
+        body: { embeds: [{ title: "Did you know?", description: "Fun fact: The sky is blue!" }] },
+      });
     });
 
     it("should post a message with image", async () => {
@@ -425,20 +251,11 @@ describe("Quiz Functions", () => {
         imageUrl: "https://example.com/image.png",
       });
 
-      expect(mockRestPost).toHaveBeenCalledWith(
-        Routes.channelMessages("channel-id"),
-        {
-          body: {
-            embeds: [
-              {
-                title: "Did you know?",
-                description: "Check this out!",
-                image: { url: "https://example.com/image.png" },
-              },
-            ],
-          },
+      expect(rest.post).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), {
+        body: {
+          embeds: [{ title: "Did you know?", description: "Check this out!", image: { url: "https://example.com/image.png" } }],
         },
-      );
+      });
     });
   });
 });

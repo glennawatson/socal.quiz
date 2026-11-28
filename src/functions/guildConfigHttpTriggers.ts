@@ -104,6 +104,13 @@ export async function upsertGuildConfigHandler(
       };
     }
 
+    // The bot keeps track of who holds the winner role and when each schedule last ran; the web page does not send these.
+    requestBody.lastWinnerUserIds = existing?.lastWinnerUserIds;
+    requestBody.schedules = requestBody.schedules?.map((schedule) => {
+      const previous = existing?.schedules?.find((s) => s.scheduleId === schedule.scheduleId);
+      return { ...schedule, lastRunUtc: previous?.lastRunUtc, eventCreatedForUtc: previous?.eventCreatedForUtc };
+    });
+
     await Config.guildQuizConfigStorage.upsertConfig(requestBody);
 
     return {

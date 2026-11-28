@@ -1,12 +1,15 @@
-import { RestError, TableClient, type TableEntity } from "@azure/data-tables";
+import { odata, RestError, TableClient, type TableEntity } from "@azure/data-tables";
 import { defaultQuizConfig } from "../quizConfig.interfaces.js";
 import type {
   GuildQuizConfig,
   InterQuestionMessage,
   QuizAdvanceMode,
   QuizRoundConfig,
+  QuizSchedule,
   ResolvedQuizConfig,
+  ScoringRules,
 } from "../quizConfig.interfaces.js";
+import type { QuizFormat } from "../../shared/quizConfig.interfaces.js";
 import { fromJsonProperties, toJsonProperties } from "./tableJson.js";
 
 /** The guild-wide config scope. */
@@ -20,6 +23,10 @@ interface GuildQuizConfigColumns {
   advanceMode?: QuizAdvanceMode | undefined;
   summaryDurationMs?: number | undefined;
   quizMasterRoleId?: string | undefined;
+  format?: QuizFormat | undefined;
+  winnerRoleId?: string | undefined;
+  shuffleAnswers?: boolean | undefined;
+  locale?: string | undefined;
   [jsonColumn: string]: unknown;
 }
 
@@ -105,6 +112,7 @@ export class GuildQuizConfigStorage {
   public async getEffectiveConfig(guildId: string, bankName?: string): Promise<ResolvedQuizConfig> {
     const guildConfig = await this.getConfig(guildId, DefaultConfigScope);
     const bankConfig = bankName ? await this.getConfig(guildId, bankName) : undefined;
+    const scoring = { ...defaultQuizConfig.scoring, ...guildConfig?.scoring, ...bankConfig?.scoring };
 
     return {
       defaultQuestionShowTimeMs:
@@ -120,7 +128,29 @@ export class GuildQuizConfigStorage {
         bankConfig?.summaryDurationMs ?? guildConfig?.summaryDurationMs ?? defaultQuizConfig.summaryDurationMs,
       quizMasterRoleId: guildConfig?.quizMasterRoleId ?? defaultQuizConfig.quizMasterRoleId,
       rounds: bankConfig?.rounds ?? defaultQuizConfig.rounds,
+      scoring,
+      format: bankConfig?.format ?? guildConfig?.format ?? defaultQuizConfig.format,
+      teamRoleIds: bankConfig?.teamRoleIds ?? guildConfig?.teamRoleIds ?? defaultQuizConfig.teamRoleIds,
+      winnerRoleId: guildConfig?.winnerRoleId ?? defaultQuizConfig.winnerRoleId,
+      shuffleAnswers: bankConfig?.shuffleAnswers ?? guildConfig?.shuffleAnswers ?? defaultQuizConfig.shuffleAnswers,
+      locale: guildConfig?.locale ?? defaultQuizConfig.locale,
     };
+  }
+
+  /**
+   * Lists every guild's guild-wide config, for the scheduler.
+   *
+   * @returns The guild-scope configs.
+   */
+  public async listGuildConfigs(): Promise<GuildQuizConfig[]> {
+    const configs: GuildQuizConfig[] = [];
+    const entities = this.configClient.listEntities<TableEntity<GuildQuizConfigColumns>>({
+      queryOptions: { filter: odata`RowKey eq ${DefaultConfigScope}` },
+    });
+    for await (const entity of entities) {
+      configs.push(fromTableEntity(entity));
+    }
+    return configs;
   }
 }
 
@@ -140,8 +170,16 @@ function toTableEntity(config: GuildQuizConfig): TableEntity<GuildQuizConfigColu
     advanceMode: config.advanceMode,
     summaryDurationMs: config.summaryDurationMs,
     quizMasterRoleId: config.quizMasterRoleId,
+    format: config.format,
+    winnerRoleId: config.winnerRoleId,
+    shuffleAnswers: config.shuffleAnswers,
+    locale: config.locale,
     ...toJsonProperties("interQuestionMessages", config.interQuestionMessages),
     ...toJsonProperties("rounds", config.rounds),
+    ...toJsonProperties("scoring", config.scoring),
+    ...toJsonProperties("teamRoleIds", config.teamRoleIds),
+    ...toJsonProperties("schedules", config.schedules),
+    ...toJsonProperties("lastWinnerUserIds", config.lastWinnerUserIds),
   };
 }
 
@@ -159,7 +197,15 @@ function fromTableEntity(entity: TableEntity<GuildQuizConfigColumns>): GuildQuiz
     advanceMode: entity.advanceMode,
     summaryDurationMs: entity.summaryDurationMs,
     quizMasterRoleId: entity.quizMasterRoleId,
+    format: entity.format,
+    winnerRoleId: entity.winnerRoleId,
+    shuffleAnswers: entity.shuffleAnswers,
+    locale: entity.locale,
     interQuestionMessages: fromJsonProperties<InterQuestionMessage[]>(entity, "interQuestionMessages"),
     rounds: fromJsonProperties<QuizRoundConfig[]>(entity, "rounds"),
+    scoring: fromJsonProperties<Partial<ScoringRules>>(entity, "scoring"),
+    teamRoleIds: fromJsonProperties<string[]>(entity, "teamRoleIds"),
+    schedules: fromJsonProperties<QuizSchedule[]>(entity, "schedules"),
+    lastWinnerUserIds: fromJsonProperties<string[]>(entity, "lastWinnerUserIds"),
   };
 }

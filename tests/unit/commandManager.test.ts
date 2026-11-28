@@ -582,6 +582,48 @@ describe("CommandManager", () => {
       expect(await commandManager.handleInteraction(modal((1n << 5n).toString()))).toEqual(createEphemeralResponse("edited"));
     });
 
+    it("routes a command's own buttons to it, and explains a button nobody handles", async () => {
+      const handleComponent = vi.fn().mockResolvedValue(createEphemeralResponse("pressed"));
+      commandManager.registerCommand({
+        data: () => new SlashCommandBuilder().setName("practice").setDescription("p"),
+        execute: vi.fn(),
+        handleComponent,
+        name: "practice",
+      } as any);
+      const press = (custom_id: string) => ({ type: InteractionType.MessageComponent, data: { custom_id } }) as any;
+
+      expect(await commandManager.handleInteraction(press("practice_q_a_0_0"))).toEqual(createEphemeralResponse("pressed"));
+      expect(await commandManager.handleInteraction(press("mystery_1"))).toEqual(
+        createEphemeralResponse("This button is no longer active."),
+      );
+    });
+
+    it("registers the quiz controls, practice, and the stats commands when stats are available", async () => {
+      const withStats = new CommandManager(
+        {} as any,
+        { getQuestionBankNames: vi.fn() } as any,
+        clientId,
+        { put: putSpy } as any,
+        quizMasterAccess,
+        configStorageMock,
+        {} as any,
+      );
+      await withStats.registerDefaultCommands(guildId);
+      const names = (putSpy.mock.calls.at(-1)[1].body as { name: string }[]).map((c) => c.name);
+      expect(names).toEqual(
+        expect.arrayContaining(["extend_time", "pause_quiz", "resume_quiz", "practice", "leaderboard", "stats"]),
+      );
+    });
+
+    it("lets only quizmasters extend, pause and resume", async () => {
+      for (const name of ["extend_time", "pause_quiz", "resume_quiz"]) {
+        registerStub(name);
+        expect(await commandManager.handleInteraction(memberInteraction(name, { roles: [], permissions: "0" }))).toEqual(
+          createEphemeralResponse(quizMasterDenied),
+        );
+      }
+    });
+
     it("should let anyone use commands that are not restricted", async () => {
       const command = registerStub("open_command");
 

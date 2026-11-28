@@ -1,0 +1,220 @@
+import { describe, expect, it } from "vitest";
+import {
+  aliveCount,
+  finishQuestion,
+  finishRound,
+  isLastStandingDecided,
+  liveStatus,
+  recordAnswer,
+  startQuestion,
+  tiedLeaders,
+} from "../../src/handlers/quizProgress.js";
+import type { Question } from "../../src/question.interfaces.js";
+import { makeQuizState } from "../helpers/quizStateFactory.js";
+
+const question: Question = {
+  questionId: "q1",
+  question: "Pick one",
+  answers: [
+    { answerId: "a", answer: "Right" },
+    { answerId: "b", answer: "Wrong" },
+    { answerId: "c", answer: "Also wrong" },
+    { answerId: "d", answer: "Nope" },
+  ],
+  correctAnswerId: "a",
+  questionShowTimeMs: 10000,
+  hint: "Not B",
+};
+
+const typed: Question = { ...question, questionId: "q2", type: "typed", acceptedAnswers: ["Right"] };
+
+const started = (overrides = {}) => {
+  const quiz = makeQuizState({ rounds: [{ name: "R", questions: [question, typed, { ...question, questionId: "q3" }] }], ...overrides });
+  startQuestion(quiz, question);
+  return quiz;
+};
+
+describe("recordAnswer", () => {
+  it("records the first answer from each player, with their team", () => {
+    const quiz = started({ teamRoleIds: ["red", "blue"] });
+
+    expect(recordAnswer(quiz, { userId: "u1", selectedAnswerId: "a", roles: ["x", "blue"], token: "t" }, 1200)).toBe("answer");
+    expect(recordAnswer(quiz, { userId: "u1", selectedAnswerId: "b" }, 1500)).toBe("ignored");
+
+    expect(quiz.answers).toEqual([
+      {
+        userId: "u1",
+        answerId: "a",
+        text: undefined,
+        boosted: false,
+        hintUsed: false,
+        elapsedMs: 1200,
+        teamId: "blue",
+        token: "t",
+        applicationId: undefined,
+      },
+    ]);
+    expect(quiz.teams).toEqual({ u1: "blue" });
+    expect(quiz.players).toEqual(["u1"]);
+  });
+
+  it("ignores answers for another question, unknown answers, and blank text", () => {
+    const quiz = started();
+    expect(recordAnswer(quiz, { userId: "u", questionId: "other", selectedAnswerId: "a" }, 0)).toBe("ignored");
+    expect(recordAnswer(quiz, { userId: "u", selectedAnswerId: "zzz" }, 0)).toBe("ignored");
+    startQuestion(quiz, typed);
+    expect(recordAnswer(quiz, { userId: "u", text: "  " }, 0)).toBe("ignored");
+    expect(recordAnswer(quiz, { userId: "u", text: "right" }, 0)).toBe("answer");
+  });
+
+  it("only counts a wager when wagers are on", () => {
+    const off = started();
+    recordAnswer(off, { userId: "u", selectedAnswerId: "a", boosted: true }, 0);
+    expect(off.answers[0]!.boosted).toBe(false);
+
+    const on = started({ rules: { speedBonus: false, streakBonus: false, confidence: true, tieBreaker: false } });
+    recordAnswer(on, { userId: "u", selectedAnswerId: "a", boosted: true }, 0);
+    expect(on.answers[0]!.boosted).toBe(true);
+  });
+
+  it("remembers a hint and marks the later answer", () => {
+    const quiz = started();
+    expect(recordAnswer(quiz, { userId: "u", kind: "hint" }, 0)).toBe("hint");
+    recordAnswer(quiz, { userId: "u", selectedAnswerId: "a" }, 0);
+    expect(quiz.answers[0]!.hintUsed).toBe(true);
+  });
+
+  it("ignores knocked-out players and players outside a tie-breaker", () => {
+    const quiz = started({ eliminated: ["out"], onlyUserIds: ["in", "out"] });
+    expect(recordAnswer(quiz, { userId: "out", selectedAnswerId: "a" }, 0)).toBe("ignored");
+    expect(recordAnswer(quiz, { userId: "watcher", selectedAnswerId: "a" }, 0)).toBe("ignored");
+    expect(recordAnswer(quiz, { userId: "in", selectedAnswerId: "a" }, 0)).toBe("answer");
+  });
+
+  it("clamps a negative elapsed time", () => {
+    const quiz = started();
+    recordAnswer(quiz, { userId: "u", selectedAnswerId: "a" }, -5);
+    expect(quiz.answers[0]!.elapsedMs).toBe(0);
+  });
+});
+
+describe("finishQuestion", () => {
+  it("scores the round and keeps each player's stats", () => {
+    const quiz = started({ rules: { speedBonus: false, streakBonus: true, confidence: false, tieBreaker: false } });
+    recordAnswer(quiz, { userId: "u1", selectedAnswerId: "a" }, 1500);
+    recordAnswer(quiz, { userId: "u2", selectedAnswerId: "b" }, 900);
+
+    finishQuestion(quiz, question, 10000, 1);
+
+    expect(quiz.roundScores).toEqual({ u1: 100, u2: 0 });
+    expect(quiz.lastPoints).toEqual({ u1: 100, u2: 0 });
+    expect(quiz.correctUsersForQuestion).toEqual(["u1"]);
+    expect(quiz.streaks).toEqual({ u1: 1, u2: 0 });
+    expect(quiz.bestStreaks).toEqual({ u1: 1, u2: 0 });
+    expect(quiz.answeredCounts).toEqual({ u1: 1, u2: 1 });
+    expect(quiz.correctCounts).toEqual({ u1: 1 });
+    expect(quiz.fastestCorrectMs).toEqual({ u1: 1500 });
+    expect(quiz.questionStats).toEqual([{ questionId: "q1", question: "Pick one", roundIndex: 0, answered: 2, correct: 1 }]);
+  });
+
+  it("knocks out wrong and silent players in last one standing", () => {
+    const quiz = started({ format: "lastStanding", players: ["u1", "u2", "u3"] });
+    recordAnswer(quiz, { userId: "u1", selectedAnswerId: "a" }, 0);
+    recordAnswer(quiz, { userId: "u2", selectedAnswerId: "b" }, 0);
+
+    finishQuestion(quiz, question, 10000, 1);
+
+    expect(quiz.eliminated).toEqual(["u2", "u3"]);
+    expect(quiz.lastEliminated).toEqual(["u2", "u3"]);
+    expect(aliveCount(quiz)).toBe(1);
+    expect(isLastStandingDecided(quiz)).toBe(true);
+  });
+
+  it("knocks nobody out when everyone gets it wrong", () => {
+    const quiz = started({ format: "lastStanding" });
+    recordAnswer(quiz, { userId: "u1", selectedAnswerId: "b" }, 0);
+    recordAnswer(quiz, { userId: "u2", selectedAnswerId: "c" }, 0);
+
+    finishQuestion(quiz, question, 10000, 1);
+
+    expect(quiz.eliminated).toEqual([]);
+    expect(isLastStandingDecided(quiz)).toBe(false);
+  });
+
+  it("never decides a classic game early", () => {
+    expect(isLastStandingDecided(started({ players: ["u1", "u2"], eliminated: ["u2"] }))).toBe(false);
+  });
+});
+
+describe("finishRound", () => {
+  it("adds the round to the totals and counts perfect rounds of three or more", () => {
+    const quiz = started({ roundScores: { u1: 300, u2: 100 }, totalScores: { u1: 50 }, roundCorrect: { u1: 3, u2: 1 } });
+
+    finishRound(quiz, 3);
+
+    expect(quiz.totalScores).toEqual({ u1: 350, u2: 100 });
+    expect(quiz.perfectRounds).toEqual({ u1: 1 });
+    expect(quiz.roundCorrect).toEqual({});
+    expect(quiz.currentQuestionId).toBeUndefined();
+  });
+
+  it("does not count a short round as perfect", () => {
+    const quiz = started({ roundCorrect: { u1: 2 } });
+    finishRound(quiz, 2);
+    expect(quiz.perfectRounds).toEqual({});
+  });
+});
+
+describe("tiedLeaders", () => {
+  it("lists players tied for first with points", () => {
+    expect(tiedLeaders(makeQuizState({ totalScores: { a: 5, b: 5, c: 2 } }))).toEqual(["a", "b"]);
+    expect(tiedLeaders(makeQuizState({ totalScores: { a: 5, b: 4 } }))).toEqual([]);
+    expect(tiedLeaders(makeQuizState({ totalScores: { a: 0, b: 0 } }))).toEqual([]);
+  });
+});
+
+describe("liveStatus", () => {
+  it("describes the open question with lettered answers, the hint and a 50:50", () => {
+    const quiz = started({ questionEndsAt: 123, totalScores: { u1: 100 }, roundScores: { u2: 300 } });
+    recordAnswer(quiz, { userId: "u1", selectedAnswerId: "a" }, 0);
+
+    expect(liveStatus(quiz, "question")).toEqual({
+      phase: "question",
+      bankName: "bank1",
+      channelId: "channel123",
+      roundIndex: 0,
+      roundCount: 1,
+      roundName: "R",
+      questionNumber: 1,
+      questionCount: 3,
+      questionId: "q1",
+      question: "Pick one",
+      type: "choice",
+      answers: [
+        { answerId: "a", letter: "A", text: "Right" },
+        { answerId: "b", letter: "B", text: "Wrong" },
+        { answerId: "c", letter: "C", text: "Also wrong" },
+        { answerId: "d", letter: "D", text: "Nope" },
+      ],
+      hint: "Not B",
+      fiftyFiftyAnswerIds: ["b", "c"],
+      endsAt: 123,
+      answered: 1,
+      players: 1,
+      stillIn: 1,
+      leaders: [
+        { userId: "u2", score: 300 },
+        { userId: "u1", score: 100 },
+      ],
+    });
+  });
+
+  it("leaves the question out between questions and uses only totals when finished", () => {
+    const quiz = started({ totalScores: { u1: 100 }, roundScores: { u1: 50 } });
+    const between = liveStatus(quiz, "between");
+    expect(between.questionId).toBeUndefined();
+    expect(between.answers).toEqual([]);
+    expect(between.leaders).toEqual([{ userId: "u1", score: 150 }]);
+    expect(liveStatus(quiz, "finished").leaders).toEqual([{ userId: "u1", score: 100 }]);
+  });
+});

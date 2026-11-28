@@ -261,6 +261,13 @@ export function toStoredQuestion(question: QuestionRequestBody): Question {
     imagePartitionKey: question.imagePartitionKey,
     explanation: question.explanation,
     explanationImagePartitionKey: question.explanationImagePartitionKey,
+    type: question.type,
+    acceptedAnswers: question.acceptedAnswers,
+    numericAnswer: question.numericAnswer,
+    tolerance: question.tolerance,
+    hint: question.hint,
+    tags: question.tags,
+    points: question.points,
   };
 }
 

@@ -1,18 +1,29 @@
 import { REST } from "@discordjs/rest";
+import { ModalBuilder } from "@discordjs/builders";
 import type { IQuestionStorage } from "../util/IQuestionStorage.interfaces.js";
-import type { QuizRound, QuizState } from "./quizState.interfaces.js";
+import { createQuizState, type QuizRound, type QuizState } from "./quizState.interfaces.js";
 import {
   type APIInteraction,
   type APIInteractionResponse,
+  InteractionResponseType,
   InteractionType,
+  TextInputStyle,
 } from "discord-api-types/v10";
-import { createEphemeralResponse, isNullOrWhitespace } from "../util/interactionHelpers.js";
+import { createEphemeralResponse, getComponentValue, isNullOrWhitespace } from "../util/interactionHelpers.js";
+import { createLabeledTextInput } from "../util/commandHelpers.js";
 import type { GuildQuizConfigStorage } from "../util/guildQuizConfigStorage.js";
 import {
+  defaultQuizConfig,
   type InterQuestionMessage,
   QuizAdvanceMode,
+  type QuizFormat,
+  type ScoringRules,
 } from "../quizConfig.interfaces.js";
-import { buildRounds, parseQuestionSelection } from "./quizRounds.js";
+import type { Question } from "../question.interfaces.js";
+import { buildRounds, parseQuestionSelection, prepareAnswers } from "./quizRounds.js";
+import type { AnswerEvent } from "./answerEvent.interfaces.js";
+import type { LiveStatus } from "./quizProgress.js";
+import { resolveLocale, t } from "./i18n.js";
 
 /** What the quizmaster asked for when starting a quiz. */
 export interface StartQuizOptions {
@@ -28,6 +39,14 @@ export interface StartQuizOptions {
   questionSelection?: string | undefined;
   /** A single 1-based round number to play. */
   round?: number | undefined;
+  /** Only play questions with this tag. */
+  tag?: string | undefined;
+  /** Play this many random questions as one round. */
+  randomCount?: number | undefined;
+  /** Shuffle the questions within each round. */
+  shuffle?: boolean | undefined;
+  /** The server's language, used unless the guild config sets one. */
+  locale?: string | undefined;
 }
 
 /** The settings a quiz runs with once its rounds are worked out. */
@@ -36,20 +55,34 @@ export interface QuizRunSettings {
   guildId: string;
   /** The channel to run the quiz in. */
   channelId: string;
+  /** The bank being played. */
+  bankName?: string | undefined;
   /** The rounds to play. */
   rounds: QuizRound[];
+  /** Questions kept back for a tie-breaker. */
+  spareQuestions?: Question[] | undefined;
+  /** For order questions, the shuffled order players see. */
+  displayOrders?: Record<string, string[]> | undefined;
   /** Whether the quiz moves on by itself or waits for the quizmaster. */
   advanceMode?: QuizAdvanceMode | undefined;
   /** Milliseconds to show each answer summary before moving on in auto mode. */
   summaryDurationMs?: number | undefined;
   /** Messages posted between questions. */
   interQuestionMessages?: InterQuestionMessage[] | undefined;
+  /** The scoring rules. */
+  rules?: ScoringRules | undefined;
+  /** How the game is played. */
+  format?: QuizFormat | undefined;
+  /** Team roles. */
+  teamRoleIds?: string[] | undefined;
+  /** The language for the bot's messages. */
+  locale?: string | undefined;
 }
 
 /**
  * Abstract base class for managing quizzes.
  *
- * Provides shared logic for starting quizzes and reading answer interactions.
+ * Provides shared logic for starting quizzes and for the buttons and forms players use while one runs.
  * Concrete subclasses (e.g. {@link DurableQuizManager}) implement how a quiz runs.
  */
 export abstract class QuizManagerBase {
@@ -65,11 +98,7 @@ export abstract class QuizManagerBase {
    * @param quizStateStorage - Storage interface for quiz questions.
    * @param configStorage - Storage interface for guild quiz configuration.
    */
-  protected constructor(
-    rest: REST,
-    quizStateStorage: IQuestionStorage,
-    configStorage: GuildQuizConfigStorage,
-  ) {
+  protected constructor(rest: REST, quizStateStorage: IQuestionStorage, configStorage: GuildQuizConfigStorage) {
     this.rest = rest;
     this.quizStateStorage = quizStateStorage;
     this.configStorage = configStorage;
@@ -111,13 +140,61 @@ export abstract class QuizManagerBase {
   public abstract skipRound(guildId: string, channelId: string): Promise<void>;
 
   /**
-   * Starts a quiz from a question bank, using the bank's rounds unless the quizmaster picked questions or a round.
+   * Gives the open question more time.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @param seconds - How many seconds to add.
+   * @returns A promise that resolves when the quiz has been told.
+   */
+  public abstract extendTime(guildId: string, channelId: string, seconds: number): Promise<void>;
+
+  /**
+   * Pauses the open question.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @returns A promise that resolves when the quiz has been told.
+   */
+  public abstract pauseQuiz(guildId: string, channelId: string): Promise<void>;
+
+  /**
+   * Resumes a paused question.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @returns A promise that resolves when the quiz has been told.
+   */
+  public abstract resumeQuiz(guildId: string, channelId: string): Promise<void>;
+
+  /**
+   * Passes a player's answer or hint request to the running quiz.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @param event - What the player did.
+   * @returns Whether a quiz was running to receive it.
+   */
+  public abstract raiseAnswer(guildId: string, channelId: string, event: AnswerEvent): Promise<boolean>;
+
+  /**
+   * Reads the running quiz's live status.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @returns The status, or undefined if no quiz is running there.
+   */
+  public abstract getLiveStatus(guildId: string, channelId: string): Promise<LiveStatus | undefined>;
+
+  /**
+   * Starts a quiz from a question bank, using the bank's rounds unless the quizmaster picked questions, a round,
+   * a tag or a random number of questions.
    *
    * @param options - The bank, channel and the quizmaster's choices.
    * @returns A promise that resolves to an interaction response.
    */
   public async startQuiz(options: StartQuizOptions): Promise<APIInteractionResponse> {
-    const { guildId, channelId, bankName, advanceMode, questionSelection, round } = options;
+    const { guildId, channelId, bankName, advanceMode, questionSelection, round, tag, randomCount } = options;
     if (isNullOrWhitespace(bankName)) {
       return createEphemeralResponse("There is no valid question bank name");
     }
@@ -143,19 +220,31 @@ export abstract class QuizManagerBase {
       roundConfigs: config.rounds,
       selectedQuestionNumbers,
       onlyRound: round,
+      tag,
+      randomCount,
+      shuffleQuestions: options.shuffle,
       bankName,
     });
     if (!built.ok) {
       return createEphemeralResponse(built.error);
     }
 
+    const prepared = prepareAnswers(built.rounds, config.shuffleAnswers);
+    const spare = prepareAnswers([{ name: "", questions: built.spareQuestions }], false);
     return await this.startQuizInternal({
       guildId,
       channelId,
-      rounds: built.rounds,
+      bankName,
+      rounds: prepared.rounds,
+      spareQuestions: built.spareQuestions,
+      displayOrders: { ...prepared.displayOrders, ...spare.displayOrders },
       advanceMode: advanceMode ?? config.advanceMode,
       summaryDurationMs: config.summaryDurationMs,
       interQuestionMessages: config.interQuestionMessages,
+      rules: config.scoring,
+      format: config.format,
+      teamRoleIds: config.teamRoleIds,
+      locale: resolveLocale(config.locale ?? options.locale),
     });
   }
 
@@ -166,43 +255,33 @@ export abstract class QuizManagerBase {
    * @returns A promise that resolves to an interaction response.
    */
   public async startQuizInternal(settings: QuizRunSettings): Promise<APIInteractionResponse> {
-    const {
-      guildId,
-      channelId,
-      rounds,
-      advanceMode = QuizAdvanceMode.Auto,
-      summaryDurationMs = 5000,
-      interQuestionMessages = [],
-    } = settings;
-
+    const { guildId, channelId, rounds, advanceMode = QuizAdvanceMode.Auto } = settings;
     const questions = rounds.flatMap((r) => r.questions);
     if (questions.length === 0) {
       return createEphemeralResponse("There are no valid questions");
     }
 
-    const invalidQuestionIds = questions
-      .filter((q) => q.question.trim() === "")
-      .map((q) => q.questionId);
+    const invalidQuestionIds = questions.filter((q) => q.question.trim() === "").map((q) => q.questionId);
     if (invalidQuestionIds.length > 0) {
-      return createEphemeralResponse(
-        `There are invalid questions with IDs: ${invalidQuestionIds.join(", ")}`,
-      );
+      return createEphemeralResponse(`There are invalid questions with IDs: ${invalidQuestionIds.join(", ")}`);
     }
 
-    const quiz: QuizState = {
+    const quiz = createQuizState({
       guildId,
       channelId,
+      bankName: settings.bankName ?? "",
+      startedAt: new Date().toISOString(),
+      locale: settings.locale ?? "en",
       rounds,
-      roundIndex: 0,
-      currentQuestionId: undefined,
-      roundScores: {},
-      totalScores: {},
-      answeredUsersForQuestion: [],
-      correctUsersForQuestion: [],
+      spareQuestions: settings.spareQuestions ?? [],
+      displayOrders: settings.displayOrders ?? {},
       advanceMode,
-      summaryDurationMs,
-      interQuestionMessages,
-    };
+      format: settings.format ?? defaultQuizConfig.format,
+      rules: settings.rules ?? defaultQuizConfig.scoring,
+      teamRoleIds: settings.teamRoleIds ?? [],
+      summaryDurationMs: settings.summaryDurationMs ?? defaultQuizConfig.summaryDurationMs,
+      interQuestionMessages: settings.interQuestionMessages ?? [],
+    });
 
     await this.stopQuiz(guildId, channelId);
     await this.runQuiz(quiz);
@@ -210,61 +289,154 @@ export abstract class QuizManagerBase {
     const roundText = rounds.length === 1 ? "1 round" : `${rounds.length} rounds`;
     const questionText = questions.length === 1 ? "1 question" : `${questions.length} questions`;
     const modeText =
-      advanceMode === QuizAdvanceMode.Manual
-        ? "manual mode: use /next_question to move on"
-        : "automatic mode";
+      advanceMode === QuizAdvanceMode.Manual ? "manual mode: use /next_question to move on" : "automatic mode";
     return createEphemeralResponse(`Quiz started with ${roundText} and ${questionText} in ${modeText}.`);
   }
 
   /**
-   * Reads an answer button press and passes it to {@link answerInteraction}.
+   * Handles what players press while a quiz runs: answer buttons (and wager copies), the Answer button that
+   * opens a form for typed answers, the submitted form, and the hint button.
    *
-   * @param interaction - The interaction to handle.
-   * @returns A promise that resolves to an interaction response.
+   * @param interaction - The button press or form submission.
+   * @returns The private reply to the player, or the answer form.
    */
-  public async handleAnswerInteraction(interaction: APIInteraction): Promise<APIInteractionResponse> {
+  public async handlePlayerInteraction(interaction: APIInteraction): Promise<APIInteractionResponse> {
+    const guildId = interaction.guild_id;
+    const channelId = interaction.channel?.id;
+    const member = interaction.member;
+    const locale = ("locale" in interaction ? interaction.locale : undefined) ?? interaction.guild_locale;
+    if (!guildId || !channelId || !member) {
+      return createEphemeralResponse("This only works in a server channel.");
+    }
+
+    const base = {
+      userId: member.user.id,
+      roles: member.roles,
+      token: interaction.token,
+      applicationId: interaction.application_id,
+    };
+
+    if (interaction.type === InteractionType.ModalSubmit) {
+      const [, questionId, wager] = interaction.data.custom_id.split("_");
+      const text = getComponentValue(interaction.data.components, "answer") ?? "";
+      const event: AnswerEvent = { ...base, kind: "answer", questionId, text, boosted: wager === "b" };
+      return await this.confirm(guildId, channelId, event, locale);
+    }
+
     if (interaction.type !== InteractionType.MessageComponent) {
       return createEphemeralResponse("Invalid interaction type.");
     }
 
-    if (!interaction.guild_id) {
-      return createEphemeralResponse("Must have a valid guild id.");
+    const [action, questionId, answerId, wager] = interaction.data.custom_id.split("_");
+    if (action === "answer" && questionId && answerId) {
+      const event: AnswerEvent = { ...base, kind: "answer", questionId, selectedAnswerId: answerId, boosted: wager === "b" };
+      return await this.confirm(guildId, channelId, event, locale);
     }
 
-    if (!interaction.channel.id) {
-      return createEphemeralResponse("Must have a valid channel");
+    if (action === "answertext" && questionId) {
+      return await this.answerForm(guildId, channelId, questionId, answerId === "b", locale);
     }
 
-    const [, interactionId, selectedAnswerId] = interaction.data.custom_id.split("_");
-    if (!selectedAnswerId) {
-      return createEphemeralResponse("Could not find a valid answer response");
+    if (action === "hint" && questionId) {
+      return await this.hint(guildId, channelId, questionId, base, locale);
     }
 
-    if (!interactionId) {
-      return createEphemeralResponse("Could not find a valid interaction id");
-    }
-
-    const userId = interaction.member?.user.id;
-    if (!userId) {
-      return createEphemeralResponse("Could not find a valid user id");
-    }
-
-    return await this.answerInteraction(interaction.guild_id, interaction.channel.id, userId, selectedAnswerId);
+    return createEphemeralResponse("Could not find a valid answer response");
   }
 
   /**
-   * Records a user's answer.
+   * Passes an answer to the quiz and confirms it privately.
    *
-   * @param guildId - The ID of the guild.
-   * @param channelId - The ID of the channel.
-   * @param userId - The ID of the user.
-   * @param selectedAnswerId - The ID of the selected answer.
-   * @returns A promise that resolves to an interaction response.
+   * @param guildId - The guild.
+   * @param channelId - The channel.
+   * @param event - The answer.
+   * @param locale - The player's language.
+   * @returns The private confirmation.
    */
-  public abstract answerInteraction(
+  private async confirm(
     guildId: string,
     channelId: string,
-    userId: string,
-    selectedAnswerId: string,
-  ): Promise<APIInteractionResponse>;
+    event: AnswerEvent,
+    locale: string | undefined,
+  ): Promise<APIInteractionResponse> {
+    const received = await this.raiseAnswer(guildId, channelId, event);
+    if (!received) {
+      return createEphemeralResponse(t(locale, "noQuizRunning"));
+    }
+    return createEphemeralResponse(t(locale, event.boosted ? "wagerLocked" : "answerLocked"));
+  }
+
+  /**
+   * Opens the form for typing an answer, worded for the question's type.
+   *
+   * @param guildId - The guild.
+   * @param channelId - The channel.
+   * @param questionId - The question being answered.
+   * @param wager - Whether the player is wagering.
+   * @param locale - The player's language.
+   * @returns The form, or a note that no question is open.
+   */
+  private async answerForm(
+    guildId: string,
+    channelId: string,
+    questionId: string,
+    wager: boolean,
+    locale: string | undefined,
+  ): Promise<APIInteractionResponse> {
+    const status = await this.getLiveStatus(guildId, channelId);
+    if (status?.questionId !== questionId) {
+      return createEphemeralResponse(t(locale, "noQuizRunning"));
+    }
+
+    const label = status.type === "number" ? "modalNumber" : status.type === "order" ? "modalOrder" : "modalLabel";
+    const modal = new ModalBuilder()
+      .setCustomId(`answermodal_${questionId}${wager ? "_b" : ""}`)
+      .setTitle(`${wager ? "🔥 " : ""}${t(locale, "modalTitle")}`)
+      .addLabelComponents(
+        createLabeledTextInput("answer", t(locale, label), TextInputStyle.Short, {
+          description: (status.question ?? "").slice(0, 100),
+        }),
+      );
+    return { type: InteractionResponseType.Modal, data: modal.toJSON() };
+  }
+
+  /**
+   * Gives a player the hint, privately, and records that they used it (halving their points for the question).
+   * Without a written hint, a choice question gets a 50:50 that rules out two wrong answers.
+   *
+   * @param guildId - The guild.
+   * @param channelId - The channel.
+   * @param questionId - The question.
+   * @param base - The player's details.
+   * @param locale - The player's language.
+   * @returns The private hint.
+   */
+  private async hint(
+    guildId: string,
+    channelId: string,
+    questionId: string,
+    base: Omit<AnswerEvent, "kind">,
+    locale: string | undefined,
+  ): Promise<APIInteractionResponse> {
+    const status = await this.getLiveStatus(guildId, channelId);
+    if (status?.questionId !== questionId) {
+      return createEphemeralResponse(t(locale, "noQuizRunning"));
+    }
+
+    let message: string;
+    if (status.hint) {
+      message = t(locale, "hintText", { hint: status.hint });
+    } else {
+      const ruledOut = (status.fiftyFiftyAnswerIds ?? []).map(
+        (id) => status.answers?.find((a) => a.answerId === id)?.letter ?? "?",
+      );
+      if (ruledOut.length < 2) {
+        return createEphemeralResponse(t(locale, "noHint"));
+      }
+      message = t(locale, "hintFiftyFifty", { first: ruledOut[0] ?? "?", second: ruledOut[1] ?? "?" });
+    }
+
+    await this.raiseAnswer(guildId, channelId, { ...base, kind: "hint", questionId });
+    return createEphemeralResponse(message);
+  }
 }

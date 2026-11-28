@@ -19,6 +19,23 @@ import { QuizMasterRoleName, type QuizMasterAccess } from "../util/quizMasterAcc
 
 const QUIZ_MASTER_ROLE_COLOR = 0x2ecc71; // Green
 
+/** Custom ID prefixes of the buttons on a live question. */
+const PlayerButtonPrefixes = ["answer_", "answertext_", "hint_"] as const;
+
+/**
+ * Whether an interaction is a player acting on a live question: a question button or the typed-answer form.
+ *
+ * @param interaction - The incoming interaction.
+ * @returns True if the quiz manager should handle it.
+ */
+export function isPlayerInteraction(interaction: APIInteraction): boolean {
+  if (interaction.type === InteractionType.MessageComponent) {
+    const id = interaction.data.custom_id;
+    return PlayerButtonPrefixes.some((prefix) => id.startsWith(prefix));
+  }
+  return interaction.type === InteractionType.ModalSubmit && interaction.data.custom_id.startsWith("answermodal_");
+}
+
 /**
  * Top-level service that bootstraps a guild (registers commands, sets up the quizmaster role)
  * and routes incoming Discord interactions to the appropriate handler.
@@ -133,15 +150,10 @@ export class DiscordBotService {
         await this.start(interaction.guild_id);
       }
 
-      // Route answer button presses to the quiz manager
-      if (
-        interaction.type === InteractionType.MessageComponent &&
-        interaction.data.custom_id.startsWith("answer_")
-      ) {
-        const quizManager = await this.quizManager.getQuizManager(
-          interaction.guild_id,
-        );
-        return await quizManager.handleAnswerInteraction(interaction);
+      // Route what players press during a quiz (answers, wagers, hints, typed answers) to the quiz manager
+      if (isPlayerInteraction(interaction)) {
+        const quizManager = await this.quizManager.getQuizManager(interaction.guild_id);
+        return await quizManager.handlePlayerInteraction(interaction);
       }
 
       // Delegate all other interactions to the command manager

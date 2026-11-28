@@ -3,6 +3,7 @@ import type {
   APIApplicationCommandAutocompleteInteraction,
   APIInteractionResponse,
   APICommandAutocompleteInteractionResponseCallbackData,
+  APIMessageComponentInteraction,
   APIModalSubmitInteraction,
 } from "discord-api-types/v10";
 import type { SlashCommandOptionsOnlyBuilder } from "@discordjs/builders";
@@ -20,6 +21,11 @@ export interface IDiscordCommand {
   ): Promise<APICommandAutocompleteInteractionResponseCallbackData>;
 
   readonly name: string; // Symbol property (optional)
+}
+
+/** A command that also handles its own message buttons, whose custom IDs start with `{name}_`. */
+export interface IComponentHandlerCommand extends IDiscordCommand {
+  handleComponent(interaction: APIMessageComponentInteraction): Promise<APIInteractionResponse>;
 }
 
 export interface IModalHandlerCommand extends IDiscordCommand {

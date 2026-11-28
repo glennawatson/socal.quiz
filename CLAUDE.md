@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-A Discord quiz bot that runs timed multiple-choice quiz games in rounds. Each round has its own time per question; at the end of each round the bot posts the round scores and the game totals, and at the end of the game it congratulates the top three. Quizmasters (a Discord role) run games from Discord and edit questions, including images, in the web client. The bot uses Discord HTTP interactions and the REST API only, with no gateway WebSocket.
+A Discord quiz bot that runs timed quiz games in rounds, played inside Discord: in a text channel or a voice channel's text chat. The web client is only for quizmasters (editing, control room, results, settings); players never use it. Each round has its own time per question; at the end of each round the bot posts the round scores and the game totals, and at the end of the game it congratulates the top three. Quizmasters (a Discord role) run games from Discord and edit questions, including images, in the web client. The bot uses Discord HTTP interactions and the REST API only, with no gateway WebSocket.
 
 The system has two parts:
 - **Backend**: TypeScript Azure Functions handling Discord interactions, quiz orchestration, and a REST API for question management

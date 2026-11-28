@@ -1,4 +1,4 @@
-import type { AnswerView, QuestionRequestBody, QuestionView } from "@shared/index";
+import { QuestionType, type AnswerView, type QuestionRequestBody, type QuestionView } from "@shared/index";
 
 /** Discord shows at most this many answer buttons. */
 export const MaxAnswers = 6;
@@ -25,6 +25,65 @@ export interface DraftQuestion extends Omit<QuestionView, "answers"> {
   imageUrl?: string | undefined;
   /** A new explanation image to upload on save. */
   explanationImageUrl?: string | undefined;
+}
+
+/** How each question type is described in the editor. */
+export const QuestionTypeOptions = [
+  { type: QuestionType.Choice, label: "Multiple choice", hint: "Pick one of up to six answers" },
+  { type: QuestionType.TrueFalse, label: "True or false", hint: "Two buttons" },
+  { type: QuestionType.Typed, label: "Type the answer", hint: "Close spellings count" },
+  { type: QuestionType.Number, label: "Closest number", hint: "Nearest guess wins" },
+  { type: QuestionType.Order, label: "Put in order", hint: "Players type the letters in order" },
+] as const;
+
+/**
+ * The question's type, defaulting to multiple choice.
+ *
+ * @param question - The question.
+ * @returns Its type.
+ */
+export function typeOf(question: Pick<QuestionView, "type">): QuestionType {
+  return question.type ?? QuestionType.Choice;
+}
+
+/**
+ * Makes a pair of True and False answers.
+ *
+ * @returns The answers.
+ */
+function trueFalseAnswers(): DraftAnswer[] {
+  return [
+    { answerId: crypto.randomUUID(), answer: "True" },
+    { answerId: crypto.randomUUID(), answer: "False" },
+  ];
+}
+
+/**
+ * Switches a question to another type, keeping what still makes sense: the wording, time, pictures and
+ * explanation, and answers where the new type uses them.
+ *
+ * @param question - The question.
+ * @param type - The new type.
+ * @returns The converted question.
+ */
+export function changeQuestionType(question: DraftQuestion, type: QuestionType): DraftQuestion {
+  const base: DraftQuestion = { ...question, type };
+  const correct = question.answers.find((a) => a.answerId === question.correctAnswerId)?.answer.trim();
+  switch (type) {
+    case QuestionType.TrueFalse: {
+      const answers = trueFalseAnswers();
+      return { ...base, answers, correctAnswerId: correct?.toLowerCase() === "false" ? (answers[1]?.answerId ?? "") : "" };
+    }
+    case QuestionType.Typed:
+      return { ...base, acceptedAnswers: question.acceptedAnswers ?? (correct ? [correct] : []) };
+    case QuestionType.Number: {
+      const guess = Number(correct);
+      return { ...base, numericAnswer: question.numericAnswer ?? (Number.isFinite(guess) ? guess : undefined) };
+    }
+    case QuestionType.Order:
+    case QuestionType.Choice:
+      return question.answers.length >= MinAnswers ? base : { ...base, answers: [...question.answers, ...trueFalseAnswers()].slice(0, MinAnswers) };
+  }
 }
 
 /** Each answer slot's letter and colour, matching the buttons players press in Discord. */
@@ -89,6 +148,13 @@ export function duplicateQuestion(question: DraftQuestion): DraftQuestion {
     explanation: question.explanation,
     imageUrl: question.imageUrl,
     explanationImageUrl: question.explanationImageUrl,
+    type: question.type,
+    acceptedAnswers: question.acceptedAnswers ? [...question.acceptedAnswers] : undefined,
+    numericAnswer: question.numericAnswer,
+    tolerance: question.tolerance,
+    hint: question.hint,
+    tags: question.tags ? [...question.tags] : undefined,
+    points: question.points,
   };
 }
 
@@ -103,20 +169,51 @@ export function questionIssues(question: DraftQuestion): string[] {
   if (question.question.trim() === "") {
     issues.push("Write the question.");
   }
+
+  const type = typeOf(question);
+  if (type === QuestionType.Typed) {
+    if (!question.acceptedAnswers?.some((a) => a.trim() !== "")) issues.push("Add at least one accepted answer.");
+    return issues;
+  }
+  if (type === QuestionType.Number) {
+    if (question.numericAnswer === undefined || !Number.isFinite(question.numericAnswer)) issues.push("Enter the right number.");
+    return issues;
+  }
+
   // A picture-only answer counts as filled in.
   const filled = question.answers.filter(
     (a) => a.answer.trim() !== "" || a.imageUrl !== undefined || a.imagePartitionKey !== undefined,
   );
   if (filled.length < MinAnswers) {
-    issues.push(`Give at least ${MinAnswers} answers.`);
+    issues.push(type === QuestionType.Order ? `Give at least ${MinAnswers} items.` : `Give at least ${MinAnswers} answers.`);
   }
   if (filled.length < question.answers.length) {
-    issues.push("Fill in or remove the empty answers.");
+    issues.push(type === QuestionType.Order ? "Fill in or remove the empty items." : "Fill in or remove the empty answers.");
   }
-  if (!question.answers.some((a) => a.answerId === question.correctAnswerId)) {
+  if (type !== QuestionType.Order && !question.answers.some((a) => a.answerId === question.correctAnswerId)) {
     issues.push("Pick the correct answer.");
   }
   return issues;
+}
+
+/**
+ * Tidies a list of words: trimmed, blanks removed, no repeats (ignoring case).
+ *
+ * @param values - The words.
+ * @returns The tidy list, or undefined when it is empty.
+ */
+export function tidyList(values: readonly string[] | undefined): string[] | undefined {
+  const seen = new Set<string>();
+  const tidy: string[] = [];
+  for (const value of values ?? []) {
+    const trimmed = value.trim();
+    const key = trimmed.toLowerCase();
+    if (trimmed !== "" && !seen.has(key)) {
+      seen.add(key);
+      tidy.push(trimmed);
+    }
+  }
+  return tidy.length > 0 ? tidy : undefined;
 }
 
 /**
@@ -142,7 +239,28 @@ export function toRequestQuestion(question: DraftQuestion): QuestionRequestBody 
     explanationImagePartitionKey: question.explanationImagePartitionKey,
     imageUrl: question.imageUrl,
     explanationImageUrl: question.explanationImageUrl,
+    type: typeOf(question) === QuestionType.Choice ? undefined : question.type,
+    acceptedAnswers: tidyList(question.acceptedAnswers),
+    numericAnswer: question.numericAnswer,
+    tolerance: question.tolerance && question.tolerance > 0 ? question.tolerance : undefined,
+    hint: question.hint?.trim() ? question.hint.trim() : undefined,
+    tags: tidyList(question.tags),
+    points: question.points && question.points !== 1 ? question.points : undefined,
   };
+}
+
+/**
+ * Lists every tag used in a bank, most used first.
+ *
+ * @param questions - The bank's questions.
+ * @returns The tags with how many questions use each.
+ */
+export function bankTags(questions: readonly Pick<QuestionView, "tags">[]): { tag: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const tag of questions.flatMap((q) => q.tags ?? [])) {
+    counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  return [...counts].map(([tag, count]) => ({ tag, count })).toSorted((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
 }
 
 /** The result of reading pasted questions. */

@@ -1,0 +1,169 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Routes } from "discord-api-types/v10";
+
+vi.mock("../../src/util/config.js", () => ({
+  Config: {
+    rest: { post: vi.fn(), put: vi.fn(), delete: vi.fn() },
+    playerStatsStorage: { get: vi.fn(), save: vi.fn() },
+    gameHistoryStorage: { add: vi.fn() },
+    guildQuizConfigStorage: { getConfig: vi.fn(), upsertConfig: vi.fn() },
+  },
+}));
+
+import { addGameToStats, passWinnerRole, recordGame } from "../../src/handlers/gameRecorder.js";
+import { newAchievements } from "../../src/handlers/achievements.js";
+import { Config } from "../../src/util/config.js";
+import { emptyStats, periodsFor, type PlayerStats } from "../../src/util/playerStatsStorage.js";
+import { makeQuizState } from "../helpers/quizStateFactory.js";
+
+const finished = () =>
+  makeQuizState({
+    startedAt: "2026-11-28T12:00:00.000Z",
+    players: ["u1", "u2", "u3"],
+    totalScores: { u1: 500, u2: 300 },
+    correctCounts: { u1: 5, u2: 3 },
+    answeredCounts: { u1: 5, u2: 5, u3: 2 },
+    bestStreaks: { u1: 5, u2: 2 },
+    perfectRounds: { u1: 1 },
+    fastestCorrectMs: { u1: 1500, u2: 4000 },
+    questionStats: [{ questionId: "q1", question: "?", roundIndex: 0, answered: 3, correct: 2 }],
+  });
+
+describe("periodsFor", () => {
+  it("names the month and ISO week", () => {
+    expect(periodsFor(new Date("2026-11-28T12:00:00Z"))).toEqual({ month: "m:2026-11", week: "w:2026-W48" });
+    // 1 January 2027 is a Friday, so it belongs to the last ISO week of 2026.
+    expect(periodsFor(new Date("2027-01-01T00:00:00Z")).week).toBe("w:2026-W53");
+  });
+});
+
+describe("addGameToStats", () => {
+  it("adds the game to a player's totals", () => {
+    const stats = addGameToStats({ ...emptyStats("u1", "all"), points: 50, games: 1, bestStreak: 7 }, finished(), "u1", 1);
+    expect(stats).toEqual({
+      userId: "u1",
+      period: "all",
+      points: 550,
+      games: 2,
+      wins: 1,
+      podiums: 1,
+      correct: 5,
+      answered: 5,
+      bestStreak: 7,
+      perfectRounds: 1,
+      achievements: [],
+    });
+  });
+});
+
+describe("achievements", () => {
+  it("awards what was earned and not before", () => {
+    const stats: PlayerStats = { ...emptyStats("u", "all"), wins: 1, games: 1, achievements: ["podium"] };
+    const earned = newAchievements(stats, { rank: 1, bestStreak: 5, perfectRounds: 1, fastestCorrectMs: 1500 });
+    expect(earned.map((a) => a.id)).toEqual(["first-win", "on-fire", "perfect-round", "speed-demon"]);
+  });
+});
+
+describe("recordGame", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(Config.playerStatsStorage.get).mockImplementation(async (_guild, period, userId) => emptyStats(userId, period));
+    vi.mocked(Config.guildQuizConfigStorage.getConfig).mockResolvedValue(undefined);
+  });
+
+  it("saves all-time, monthly and weekly stats for every player", async () => {
+    await recordGame(finished());
+
+    const saved = vi.mocked(Config.playerStatsStorage.save).mock.calls.map(([, stats]) => `${stats.period}|${stats.userId}|${stats.points}`);
+    expect(saved).toEqual([
+      "all|u1|500",
+      "m:2026-11|u1|500",
+      "w:2026-W48|u1|500",
+      "all|u2|300",
+      "m:2026-11|u2|300",
+      "w:2026-W48|u2|300",
+      "all|u3|0",
+      "m:2026-11|u3|0",
+      "w:2026-W48|u3|0",
+    ]);
+  });
+
+  it("stores achievements on the all-time row and announces them", async () => {
+    await recordGame(finished());
+
+    const allTime = vi.mocked(Config.playerStatsStorage.save).mock.calls.find(([, s]) => s.period === "all" && s.userId === "u1")![1];
+    expect(allTime.achievements).toEqual(["first-win", "podium", "on-fire", "perfect-round", "speed-demon"]);
+    const monthly = vi.mocked(Config.playerStatsStorage.save).mock.calls.find(([, s]) => s.period === "m:2026-11")![1];
+    expect(monthly.achievements).toEqual([]);
+
+    const [route, { body }] = vi.mocked(Config.rest.post).mock.calls[0] as [string, { body: { allowed_mentions: { users: string[] } } }];
+    expect(route).toBe(Routes.channelMessages("channel123"));
+    expect(JSON.stringify(body)).toContain("First victory");
+    expect(body.allowed_mentions.users).toEqual(["u1", "u2"]);
+  });
+
+  it("adds the game to the history with its winners", async () => {
+    await recordGame(finished());
+
+    expect(Config.gameHistoryStorage.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        guildId: "guild123",
+        bankName: "bank1",
+        playerCount: 3,
+        winners: ["u1"],
+        scores: { u1: 500, u2: 300 },
+        questionStats: [{ questionId: "q1", question: "?", roundIndex: 0, answered: 3, correct: 2 }],
+      }),
+    );
+  });
+
+  it("posts nothing when nobody earned an achievement", async () => {
+    vi.mocked(Config.playerStatsStorage.get).mockImplementation(async (_guild, period, userId) => ({
+      ...emptyStats(userId, period),
+      achievements: ["first-win", "podium", "on-fire", "perfect-round", "speed-demon"],
+    }));
+    await recordGame(makeQuizState({ players: ["u1"], totalScores: { u1: 0 } }));
+    expect(Config.rest.post).not.toHaveBeenCalled();
+  });
+});
+
+describe("passWinnerRole", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("takes the role from the last winners and gives it to the new ones", async () => {
+    vi.mocked(Config.guildQuizConfigStorage.getConfig).mockResolvedValue({
+      guildId: "g",
+      scope: "default",
+      winnerRoleId: "champ",
+      lastWinnerUserIds: ["old", "both"],
+    });
+
+    await passWinnerRole("g", ["both", "new"]);
+
+    expect(Config.rest.delete).toHaveBeenCalledWith(Routes.guildMemberRole("g", "old", "champ"), expect.anything());
+    expect(vi.mocked(Config.rest.put).mock.calls.map(([route]) => route)).toEqual([
+      Routes.guildMemberRole("g", "both", "champ"),
+      Routes.guildMemberRole("g", "new", "champ"),
+    ]);
+    expect(Config.guildQuizConfigStorage.upsertConfig).toHaveBeenCalledWith(expect.objectContaining({ lastWinnerUserIds: ["both", "new"] }));
+  });
+
+  it("does nothing without a winner role or winners", async () => {
+    vi.mocked(Config.guildQuizConfigStorage.getConfig).mockResolvedValue({ guildId: "g", scope: "default" });
+    await passWinnerRole("g", ["u"]);
+    vi.mocked(Config.guildQuizConfigStorage.getConfig).mockResolvedValue({ guildId: "g", scope: "default", winnerRoleId: "r" });
+    await passWinnerRole("g", []);
+    expect(Config.rest.put).not.toHaveBeenCalled();
+  });
+
+  it("logs and carries on when the bot cannot manage the role", async () => {
+    vi.mocked(Config.guildQuizConfigStorage.getConfig).mockResolvedValue({ guildId: "g", scope: "default", winnerRoleId: "r" });
+    vi.mocked(Config.rest.put).mockRejectedValue(new Error("Missing Permissions"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await passWinnerRole("g", ["u"]);
+
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("Missing Permissions"));
+    expect(Config.guildQuizConfigStorage.upsertConfig).not.toHaveBeenCalled();
+  });
+});

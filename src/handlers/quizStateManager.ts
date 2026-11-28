@@ -1,10 +1,6 @@
 import type { Question } from "../question.interfaces.js";
-import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  EmbedBuilder,
-} from "@discordjs/builders";
-import { ButtonStyle, Routes } from "discord-api-types/v10";
+import { EmbedBuilder } from "@discordjs/builders";
+import { type APIMessage, Routes } from "discord-api-types/v10";
 import { QuizImageStorage } from "../util/quizImageStorage.js";
 import { REST } from "@discordjs/rest";
 import type { QuizState } from "./quizState.interfaces.js";
@@ -12,18 +8,135 @@ import type { InterQuestionMessage } from "../quizConfig.interfaces.js";
 import { composeAnswerGrid } from "../util/answerImageComposer.js";
 import {
   buildFinalResultsMessage,
+  buildQuestionMessage,
+  buildRevealText,
   buildRoundResultsMessage,
   buildRoundStartMessage,
+  buildSummaryMessage,
+  buildTieBreakMessage,
+  type QuestionPhase,
 } from "./quizMessages.js";
 
+/** What posting a question returns to the orchestrator. */
+export interface PostedQuestion {
+  /** The question message, so it can be updated and closed. */
+  messageId: string;
+  /** The picture it shows, so edits keep it. */
+  imageUrl?: string | undefined;
+}
+
 /**
- * Posts a question summary embed showing the correct answer, how many users
- * answered correctly, and an optional explanation with image.
+ * Finds the picture for a question: a grid of the answer pictures if it has any, otherwise its own picture.
+ *
+ * @param imageStorage - Where pictures are stored.
+ * @param question - The question.
+ * @returns A link to the picture, or undefined.
+ */
+async function questionImageUrl(imageStorage: QuizImageStorage, question: Question): Promise<string | undefined> {
+  if (question.answers.some((a) => a.imagePartitionKey)) {
+    try {
+      const gridBuffer: Buffer = await composeAnswerGrid(question.answers, question.questionId, imageStorage);
+      const gridKey = `${question.questionId}-answer-grid`;
+      await imageStorage.uploadImageBuffer(gridBuffer, "AnswerImage", `${gridKey}.jpg`);
+      return await imageStorage.getPresignedUrl("AnswerImage", gridKey);
+    } catch (error) {
+      console.error(`Failed to compose answer grid: ${String(error)}`);
+      return undefined;
+    }
+  }
+  return question.imagePartitionKey ? await imageStorage.getQuestionImagePresignedUrl(question.questionId) : undefined;
+}
+
+/**
+ * Posts a question with its answer buttons and live countdown.
  *
  * @param rest - The Discord REST client.
- * @param imageStorage - The image storage for retrieving presigned URLs.
+ * @param imageStorage - Where pictures are stored.
+ * @param quiz - The quiz state, with the question current.
+ * @param question - The question.
+ * @param questionNumber - Its 1-based number in the round.
+ * @returns The message ID and picture link.
+ */
+export async function postQuestion(
+  rest: REST,
+  imageStorage: QuizImageStorage,
+  quiz: QuizState,
+  question: Question,
+  questionNumber: number,
+): Promise<PostedQuestion> {
+  const imageUrl = await questionImageUrl(imageStorage, question);
+  const message = (await rest.post(Routes.channelMessages(quiz.channelId), {
+    body: buildQuestionMessage(quiz, question, questionNumber, "open", imageUrl),
+  })) as APIMessage;
+  return { messageId: message.id, imageUrl };
+}
+
+/**
+ * Edits the question message to a new phase, keeping its picture.
+ *
+ * @param rest - The Discord REST client.
+ * @param quiz - The quiz state.
+ * @param question - The question.
+ * @param questionNumber - Its 1-based number.
+ * @param phase - The phase to show.
+ * @returns A promise that resolves when the message is edited.
+ */
+async function editQuestionMessage(
+  rest: REST,
+  quiz: QuizState,
+  question: Question,
+  questionNumber: number,
+  phase: QuestionPhase,
+): Promise<void> {
+  if (!quiz.questionMessageId) return;
+  await rest.patch(Routes.channelMessage(quiz.channelId, quiz.questionMessageId), {
+    body: buildQuestionMessage(quiz, question, questionNumber, phase, quiz.questionImageUrl),
+  });
+}
+
+/**
+ * Refreshes the open question: its answer count, countdown, or paused state.
+ *
+ * @param rest - The Discord REST client.
+ * @param quiz - The quiz state.
+ * @param question - The question.
+ * @param questionNumber - Its 1-based number.
+ * @returns A promise that resolves when the message is edited.
+ */
+export async function updateQuestionStatus(
+  rest: REST,
+  quiz: QuizState,
+  question: Question,
+  questionNumber: number,
+): Promise<void> {
+  await editQuestionMessage(rest, quiz, question, questionNumber, quiz.paused ? "paused" : "open");
+}
+
+/**
+ * Closes the question: buttons disabled, with how many picked each answer.
+ *
+ * @param rest - The Discord REST client.
+ * @param quiz - The quiz state.
+ * @param question - The question.
+ * @param questionNumber - Its 1-based number.
+ * @returns A promise that resolves when the message is edited.
+ */
+export async function closeQuestion(
+  rest: REST,
+  quiz: QuizState,
+  question: Question,
+  questionNumber: number,
+): Promise<void> {
+  await editQuestionMessage(rest, quiz, question, questionNumber, "closed");
+}
+
+/**
+ * Posts the reveal: the right answer, how many got it, the explanation and its picture.
+ *
+ * @param rest - The Discord REST client.
+ * @param imageStorage - Where pictures are stored.
  * @param question - The question to summarize.
- * @param quiz - The current quiz state.
+ * @param quiz - The quiz state, with the question scored.
  * @param questionNumber - The 1-based question number.
  * @returns A promise that resolves when the summary is posted.
  */
@@ -34,141 +147,38 @@ export async function sendQuestionSummary(
   quiz: QuizState,
   questionNumber: number,
 ): Promise<void> {
-  const correctAnswer = question.answers.find(
-    (x) => x.answerId === question.correctAnswerId,
-  );
-
-  if (!correctAnswer) {
-    return;
-  }
-
-  const correctAnswerText: string = correctAnswer.answer;
-  const correctCount: number = quiz.correctUsersForQuestion.length;
-
-  const summaryEmbed = new EmbedBuilder()
-    .setTitle(`${roundLabel(quiz)}Summary for Question ${questionNumber}`)
-    .setDescription(
-      `${correctCount} user(s) answered correctly!\n` +
-        `The correct answer was: ${correctAnswerText}` +
-        (question.explanation ? `\nExplanation: ${question.explanation}` : ""),
-    );
-
-  if (question.explanationImagePartitionKey) {
-    const imageUrl: string = await imageStorage.getExplanationImagePresignedUrl(
-      question.questionId,
-    );
-    summaryEmbed.setImage(imageUrl);
-  }
-
+  const explanationImage = question.explanationImagePartitionKey
+    ? await imageStorage.getExplanationImagePresignedUrl(question.questionId)
+    : undefined;
   await rest.post(Routes.channelMessages(quiz.channelId), {
-    body: {
-      embeds: [summaryEmbed.toJSON()],
-    },
+    body: buildSummaryMessage(quiz, question, questionNumber, explanationImage),
   });
 }
 
 /**
- * Posts a quiz question embed with answer buttons to a Discord channel.
- * If answers have images, composes them into a labeled grid.
- * Buttons are split across action rows (max 5 per row, max 6 answers).
+ * Tells each player privately how they did, by editing the confirmation they got when they answered.
+ * The interaction token authorises the edit, so the bot token is not sent.
  *
  * @param rest - The Discord REST client.
- * @param imageStorage - The image storage for retrieving presigned URLs.
- * @param channelId - The channel to post the question to.
- * @param interactionId - The interaction ID for button custom IDs.
- * @param question - The question to post.
- * @returns A promise that resolves when the question is posted.
+ * @param quiz - The quiz state, with the question scored.
+ * @param question - The question.
+ * @returns A promise that resolves when every confirmation is edited.
  */
-export async function postQuestion(
-  rest: REST,
-  imageStorage: QuizImageStorage,
-  channelId: string,
-  interactionId: string,
-  question: Question,
-): Promise<void> {
-  const embed = new EmbedBuilder()
-    .setTitle("Quiz Question")
-    .setDescription(
-      `**Question**: ${question.question}\n` +
-        question.answers
-          .map(
-            (answer, index: number) =>
-              `${String.fromCharCode(65 + index)}: ${answer.answer}`,
-          )
-          .join("\n"),
-    )
-    .setFooter({
-      text: "Select the correct answer by clicking the buttons below.",
-    });
-
-  const hasAnswerImages: boolean = question.answers.some((a) => a.imagePartitionKey);
-
-  if (hasAnswerImages) {
-    // Compose a grid image from answer images
-    try {
-      const gridBuffer: Buffer = await composeAnswerGrid(
-        question.answers,
-        question.questionId,
-        imageStorage,
-      );
-      // Upload grid as a temporary blob and get presigned URL
-      const gridKey = `${question.questionId}-answer-grid`;
-      await imageStorage.uploadImageBuffer(
-        gridBuffer,
-        "AnswerImage",
-        `${gridKey}.jpg`,
-      );
-      const gridUrl: string = await imageStorage.getPresignedUrl(
-        "AnswerImage",
-        gridKey,
-      );
-      embed.setImage(gridUrl);
-    } catch (error) {
-      console.error(`Failed to compose answer grid: ${String(error)}`);
-    }
-  } else if (question.imagePartitionKey) {
-    const imageUrl: string = await imageStorage.getQuestionImagePresignedUrl(
-      question.questionId,
-    );
-    embed.setImage(imageUrl);
-  }
-
-  const maxAnswers = 6;
-  const buttonsPerRow = 5;
-  const limitedAnswers = question.answers.slice(0, maxAnswers);
-
-  const actionRows: ActionRowBuilder<ButtonBuilder>[] = [];
-  for (let i = 0; i < limitedAnswers.length; i += buttonsPerRow) {
-    const chunk = limitedAnswers.slice(i, i + buttonsPerRow);
-    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-      chunk.map((answer, chunkIndex: number) =>
-        new ButtonBuilder()
-          .setCustomId(`answer_${interactionId}_${answer.answerId}`)
-          .setLabel(String.fromCharCode(65 + i + chunkIndex))
-          .setStyle(ButtonStyle.Primary),
-      ),
-    );
-    actionRows.push(row);
-  }
-
-  console.debug(`sending quiz question/answers to channel ${channelId}`);
-  await rest.post(Routes.channelMessages(channelId), {
-    body: {
-      embeds: [embed.toJSON()],
-      components: actionRows.map((row) => row.toJSON()),
-    },
-  });
-  console.debug(`sent quiz question/answers to channel ${channelId}`);
-}
-
-/**
- * Prefixes titles with the round when the game has more than one.
- *
- * @param quiz - The quiz state.
- * @returns For example "Round 2 · ", or an empty string for a single-round game.
- */
-function roundLabel(quiz: QuizState): string {
-  return quiz.rounds.length > 1 ? `Round ${quiz.roundIndex + 1} · ` : "";
+export async function revealToPlayers(rest: REST, quiz: QuizState, question: Question): Promise<void> {
+  await Promise.all(
+    quiz.answers.map(async (answer) => {
+      if (!answer.token || !answer.applicationId) return;
+      try {
+        await rest.patch(Routes.webhookMessage(answer.applicationId, answer.token, "@original"), {
+          body: { content: buildRevealText(quiz, question, answer) },
+          auth: false,
+        });
+      } catch (error) {
+        // An expired token or a dismissed message only loses this player's private note.
+        console.warn(`Could not update ${answer.userId}'s answer confirmation: ${String(error)}`);
+      }
+    }),
+  );
 }
 
 /**
@@ -188,6 +198,7 @@ export async function postRoundStart(rest: REST, quiz: QuizState): Promise<void>
   // A round without its own time uses each question's time; show the first question's as a guide.
   await rest.post(Routes.channelMessages(quiz.channelId), {
     body: buildRoundStartMessage(
+      quiz.locale,
       round,
       quiz.roundIndex + 1,
       quiz.rounds.length,
@@ -197,34 +208,40 @@ export async function postRoundStart(rest: REST, quiz: QuizState): Promise<void>
 }
 
 /**
- * Posts the current round's scores and the game totals so far.
+ * Posts the current round's scores, the game totals and team standings.
  *
  * @param rest - The Discord REST client.
  * @param quiz - The quiz state, with `totalScores` already including this round.
  * @returns A promise that resolves when the message is posted.
  */
 export async function showRoundResults(rest: REST, quiz: QuizState): Promise<void> {
-  const round = quiz.rounds[quiz.roundIndex];
-  if (!round) {
+  if (!quiz.rounds[quiz.roundIndex]) {
     return;
   }
 
-  await rest.post(Routes.channelMessages(quiz.channelId), {
-    body: buildRoundResultsMessage(round, quiz.roundIndex + 1, quiz.roundScores, quiz.totalScores),
-  });
+  await rest.post(Routes.channelMessages(quiz.channelId), { body: buildRoundResultsMessage(quiz) });
 }
 
 /**
- * Posts the end-of-game congratulations with the top three and final standings.
+ * Announces a tie-breaker between the players tied for first.
+ *
+ * @param rest - The Discord REST client.
+ * @param quiz - The quiz state, with the tied players set.
+ * @returns A promise that resolves when the message is posted.
+ */
+export async function postTieBreak(rest: REST, quiz: QuizState): Promise<void> {
+  await rest.post(Routes.channelMessages(quiz.channelId), { body: buildTieBreakMessage(quiz) });
+}
+
+/**
+ * Posts the end-of-game congratulations with the top three, teams and final standings.
  *
  * @param rest - The Discord REST client.
  * @param quiz - The finished quiz state.
  * @returns A promise that resolves when the message is posted.
  */
 export async function showFinalResults(rest: REST, quiz: QuizState): Promise<void> {
-  await rest.post(Routes.channelMessages(quiz.channelId), {
-    body: buildFinalResultsMessage(quiz.totalScores),
-  });
+  await rest.post(Routes.channelMessages(quiz.channelId), { body: buildFinalResultsMessage(quiz) });
 }
 
 /**
@@ -240,9 +257,7 @@ export async function postInterQuestionMessage(
   channelId: string,
   message: InterQuestionMessage,
 ): Promise<void> {
-  const embed = new EmbedBuilder()
-    .setTitle("Did you know?")
-    .setDescription(message.content);
+  const embed = new EmbedBuilder().setTitle("Did you know?").setDescription(message.content);
 
   if (message.imageUrl) {
     embed.setImage(message.imageUrl);

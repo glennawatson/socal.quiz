@@ -1,25 +1,53 @@
 import {
+  type APIActionRowComponent,
+  type APIButtonComponentWithCustomId,
   type APIComponentInContainer,
   type APIContainerComponent,
+  type APIEmbed,
+  ButtonStyle,
   ComponentType,
   MessageFlags,
   type RESTPostAPIChannelMessageJSONBody,
   SeparatorSpacingSize,
 } from "discord-api-types/v10";
-import type { QuizRound, Scoreboard } from "./quizState.interfaces.js";
-import { formatPoints, rankScores, topThree } from "./scoreboard.js";
+import { type Question, QuestionType } from "../question.interfaces.js";
+import { displayedAnswers, type QuizRound, type QuizState, type RecordedAnswer, type Scoreboard } from "./quizState.interfaces.js";
+import { rankScores, topThree } from "./scoreboard.js";
+import { parseOrderGuess } from "./scoring.js";
+import { joinNames, points, t } from "./i18n.js";
 
-/** Accent colours for the quiz's Components V2 containers. */
+/** Accent colours for the quiz's messages. */
 const Colour = {
   Round: 0x5865f2,
   Results: 0x57f287,
   Winner: 0xfee75c,
+  Question: 0x6d4aff,
+  Closed: 0x4f545c,
 } as const;
 
 const Medals = ["🥇", "🥈", "🥉"] as const;
 
 /** Discord allows at most 4000 characters across a message's text displays. */
 const MaxLeaderboardLines = 25;
+
+/** Discord button labels hold at most 80 characters. */
+const MaxButtonLabel = 80;
+
+/** Discord allows five buttons in a row and five rows in a message. */
+const ButtonsPerRow = 5;
+
+/** What the question message shows. */
+export type QuestionPhase = "open" | "paused" | "closed";
+
+/**
+ * The letter for an answer slot.
+ *
+ * @param index - The 0-based slot.
+ * @returns "A" for 0, "B" for 1, and so on.
+ */
+export function letter(index: number): string {
+  return String.fromCharCode(65 + index);
+}
 
 /**
  * Builds a Components V2 message body from one container.
@@ -34,12 +62,7 @@ function containerMessage(
   components: APIComponentInContainer[],
   mentionedUserIds: string[] = [],
 ): RESTPostAPIChannelMessageJSONBody {
-  const container: APIContainerComponent = {
-    type: ComponentType.Container,
-    accent_color: accentColour,
-    components,
-  };
-
+  const container: APIContainerComponent = { type: ComponentType.Container, accent_color: accentColour, components };
   return {
     flags: MessageFlags.IsComponentsV2,
     components: [container],
@@ -69,25 +92,59 @@ function divider(): APIComponentInContainer {
 /**
  * Formats a scoreboard as one line per player, highest first.
  *
+ * @param locale - The language.
  * @param scores - The scoreboard to show.
  * @returns The leaderboard lines, or a note that nobody scored.
  */
-export function formatLeaderboard(scores: Scoreboard): string {
+export function formatLeaderboard(locale: string, scores: Scoreboard): string {
   const ranked = rankScores(scores);
   if (ranked.length === 0) {
-    return "Nobody answered this time.";
+    return t(locale, "nobodyAnswered");
   }
 
   const lines = ranked
     .slice(0, MaxLeaderboardLines)
-    .map((entry) => `**${entry.rank}.** <@${entry.userId}> — ${formatPoints(entry.score)}`);
+    .map((entry) => `**${entry.rank}.** <@${entry.userId}> — ${points(locale, entry.score)}`);
   const hidden = ranked.length - MaxLeaderboardLines;
-  return hidden > 0 ? `${lines.join("\n")}\n…and ${hidden} more` : lines.join("\n");
+  return hidden > 0 ? `${lines.join("\n")}\n${t(locale, "andMore", { count: hidden })}` : lines.join("\n");
+}
+
+/**
+ * Works out team standings: each team's score is the average of its members' totals.
+ *
+ * @param quiz - The quiz state.
+ * @param scores - The scores to average.
+ * @returns Team role ID to average score, for teams with at least one player.
+ */
+export function teamScores(quiz: QuizState, scores: Scoreboard): Scoreboard {
+  const members = new Map<string, number[]>();
+  for (const [userId, teamId] of Object.entries(quiz.teams)) {
+    const list = members.get(teamId) ?? [];
+    list.push(scores[userId] ?? 0);
+    members.set(teamId, list);
+  }
+  return Object.fromEntries(
+    [...members].map(([teamId, list]) => [teamId, Math.round(list.reduce((sum, s) => sum + s, 0) / list.length)]),
+  );
+}
+
+/**
+ * Formats team standings, naming each team by its Discord role.
+ *
+ * @param locale - The language.
+ * @param scores - Team role ID to score.
+ * @returns One line per team, highest first.
+ */
+export function formatTeamStandings(locale: string, scores: Scoreboard): string {
+  return rankScores(scores)
+    .map((entry) => `**${entry.rank}.** <@&${entry.userId}> — ${points(locale, entry.score)}`)
+    .join("\n");
 }
 
 /**
  * Builds the message posted when a round starts.
  *
+ * @param locale - The language.
  * @param round - The round starting.
  * @param roundNumber - The 1-based round number.
  * @param roundCount - How many rounds the game has.
@@ -95,76 +152,369 @@ export function formatLeaderboard(scores: Scoreboard): string {
  * @returns The channel message body.
  */
 export function buildRoundStartMessage(
+  locale: string,
   round: QuizRound,
   roundNumber: number,
   roundCount: number,
   defaultQuestionTimeMs: number,
 ): RESTPostAPIChannelMessageJSONBody {
   const seconds = Math.round((round.questionTimeMs ?? defaultQuestionTimeMs) / 1000);
-  const questionCount = round.questions.length;
-  return containerMessage(Colour.Round, [
-    text(`## Round ${roundNumber} of ${roundCount}: ${round.name}`),
+  const count = round.questions.length;
+  const components = [
+    text(`## ${t(locale, "roundStart", { number: roundNumber, count: roundCount, name: round.name })}`),
     text(
-      `${questionCount} ${questionCount === 1 ? "question" : "questions"}, ${seconds} seconds each. Get ready!`,
+      t(locale, "roundIntro", {
+        questions: count,
+        questionsWord: t(locale, count === 1 ? "question" : "questions"),
+        seconds,
+      }),
     ),
-  ]);
+  ];
+  if ((round.pointsMultiplier ?? 1) !== 1) {
+    components.push(text(`**${t(locale, "doublePoints", { multiplier: round.pointsMultiplier ?? 1 })}**`));
+  }
+  return containerMessage(Colour.Round, components);
 }
 
 /**
- * Builds the message posted at the end of a round, with the round's scores and the game totals.
+ * Builds the message posted at the end of a round, with the round's scores, the game totals and team standings.
  *
- * @param round - The round that finished.
- * @param roundNumber - The 1-based round number.
- * @param roundScores - Points scored in this round.
- * @param totalScores - Points across the game so far, including this round.
+ * @param quiz - The quiz state, with the totals already including the round.
  * @returns The channel message body.
  */
-export function buildRoundResultsMessage(
-  round: QuizRound,
-  roundNumber: number,
-  roundScores: Scoreboard,
-  totalScores: Scoreboard,
-): RESTPostAPIChannelMessageJSONBody {
-  return containerMessage(Colour.Results, [
-    text(`## Round ${roundNumber} results: ${round.name}`),
-    text(formatLeaderboard(roundScores)),
+export function buildRoundResultsMessage(quiz: QuizState): RESTPostAPIChannelMessageJSONBody {
+  const round = quiz.rounds[quiz.roundIndex];
+  const components = [
+    text(`## ${t(quiz.locale, "roundResults", { number: quiz.roundIndex + 1, name: round?.name ?? "" })}`),
+    text(formatLeaderboard(quiz.locale, quiz.roundScores)),
     divider(),
-    text("### Game totals"),
-    text(formatLeaderboard(totalScores)),
-  ]);
+    text(`### ${t(quiz.locale, "gameTotals")}`),
+    text(formatLeaderboard(quiz.locale, quiz.totalScores)),
+  ];
+  const teams = teamScores(quiz, quiz.totalScores);
+  if (Object.keys(teams).length > 0) {
+    components.push(divider(), text(`### ${t(quiz.locale, "teamTotals")}\n${formatTeamStandings(quiz.locale, teams)}`));
+  }
+  return containerMessage(Colour.Results, components);
 }
 
 /**
- * Builds the end-of-game message: congratulations, the top three, and the final standings.
+ * Builds the end-of-game message: congratulations, the top three, team standings and the final standings.
  * The top three are pinged; nobody else is.
  *
- * @param totalScores - Points across the whole game.
+ * @param quiz - The finished quiz state.
  * @returns The channel message body.
  */
-export function buildFinalResultsMessage(totalScores: Scoreboard): RESTPostAPIChannelMessageJSONBody {
+export function buildFinalResultsMessage(quiz: QuizState): RESTPostAPIChannelMessageJSONBody {
+  const { locale, totalScores } = quiz;
   const podium = topThree(totalScores);
   if (podium.length === 0) {
-    return containerMessage(Colour.Winner, [
-      text("## The quiz is over!"),
-      text("Nobody scored this time. Thanks for playing!"),
-    ]);
+    return containerMessage(Colour.Winner, [text(`## ${t(locale, "quizOver")}`), text(t(locale, "nobodyScored"))]);
   }
 
   const podiumLines = podium.map(
-    (entry) => `${Medals[entry.rank - 1] ?? ""} <@${entry.userId}> — ${formatPoints(entry.score)}`,
+    (entry) => `${Medals[entry.rank - 1] ?? ""} <@${entry.userId}> — ${points(locale, entry.score)}`,
   );
   const winners = podium.filter((entry) => entry.rank === 1).map((entry) => `<@${entry.userId}>`);
+  const components = [
+    text(`## ${t(locale, "congratulations")}`),
+    text(t(locale, winners.length === 1 ? "winnerOne" : "winnerMany", { names: joinNames(locale, winners) })),
+    divider(),
+    text(`### ${t(locale, "topThree")}\n${podiumLines.join("\n")}`),
+  ];
+  const teams = teamScores(quiz, totalScores);
+  if (Object.keys(teams).length > 0) {
+    components.push(divider(), text(`### ${t(locale, "teamTotals")}\n${formatTeamStandings(locale, teams)}`));
+  }
+  components.push(divider(), text(`### ${t(locale, "finalStandings")}\n${formatLeaderboard(locale, totalScores)}`));
+  return containerMessage(Colour.Winner, components, podium.map((entry) => entry.userId));
+}
 
+/**
+ * Builds the tie-breaker announcement.
+ *
+ * @param quiz - The quiz state, with the tied players as {@link QuizState.onlyUserIds}.
+ * @returns The channel message body.
+ */
+export function buildTieBreakMessage(quiz: QuizState): RESTPostAPIChannelMessageJSONBody {
+  const tied = quiz.onlyUserIds ?? [];
   return containerMessage(
     Colour.Winner,
     [
-      text("## 🎉 Congratulations!"),
-      text(`${winners.join(" and ")} ${winners.length === 1 ? "wins" : "share first place in"} the quiz!`),
-      divider(),
-      text(`### Top 3\n${podiumLines.join("\n")}`),
-      divider(),
-      text(`### Final standings\n${formatLeaderboard(totalScores)}`),
+      text(`## ${t(quiz.locale, "tieBreakTitle")}`),
+      text(t(quiz.locale, "tieBreakIntro", { names: joinNames(quiz.locale, tied.map((id) => `<@${id}>`)) })),
     ],
-    podium.map((entry) => entry.userId),
+    tied,
   );
+}
+
+/**
+ * Whether a question is answered with buttons rather than by typing.
+ *
+ * @param question - The question.
+ * @returns True for choice and true/false questions.
+ */
+export function isButtonQuestion(question: Question): boolean {
+  const type = question.type ?? QuestionType.Choice;
+  return type === QuestionType.Choice || type === QuestionType.TrueFalse;
+}
+
+/**
+ * Shortens text to fit a button label.
+ *
+ * @param label - The full label.
+ * @returns The label, cut with an ellipsis if it is too long.
+ */
+function fitLabel(label: string): string {
+  return label.length <= MaxButtonLabel ? label : `${label.slice(0, MaxButtonLabel - 1)}…`;
+}
+
+/**
+ * Builds the question's buttons. Open: one per answer (with its text), wager copies when wagers are on, and a hint
+ * button, each group on its own rows. Closed: the answer buttons, disabled, with how many picked each and the right
+ * one in green.
+ *
+ * @param quiz - The quiz state.
+ * @param question - The question.
+ * @param phase - Whether the question is open, paused or closed.
+ * @returns The action rows.
+ */
+export function buildQuestionButtons(
+  quiz: QuizState,
+  question: Question,
+  phase: QuestionPhase,
+): APIActionRowComponent<APIButtonComponentWithCustomId>[] {
+  const id = question.questionId;
+  const closed = phase === "closed";
+  const disabled = phase !== "open";
+  const button = (
+    custom_id: string,
+    label: string,
+    style: APIButtonComponentWithCustomId["style"],
+  ): APIButtonComponentWithCustomId => ({
+    type: ComponentType.Button,
+    custom_id,
+    label: fitLabel(label),
+    style,
+    disabled,
+  });
+  const groups: APIButtonComponentWithCustomId[][] = [];
+  const hint =
+    !closed && (question.hint !== undefined || (isButtonQuestion(question) && question.answers.length > 3))
+      ? button(`hint_${id}`, `💡 ${t(quiz.locale, "hintButton")}`, ButtonStyle.Secondary)
+      : undefined;
+
+  if (isButtonQuestion(question)) {
+    const answers = displayedAnswers(quiz, question).slice(0, 6);
+    const picks = new Map<string, number>();
+    for (const answer of quiz.answers) {
+      if (answer.answerId) picks.set(answer.answerId, (picks.get(answer.answerId) ?? 0) + 1);
+    }
+
+    groups.push(
+      answers.map((answer, index) =>
+        button(
+          `answer_${id}_${answer.answerId}`,
+          `${letter(index)} · ${answer.answer}${closed ? ` — ${picks.get(answer.answerId) ?? 0}` : ""}`,
+          closed && answer.answerId === question.correctAnswerId ? ButtonStyle.Success : ButtonStyle.Primary,
+        ),
+      ),
+    );
+    if (quiz.rules.confidence && !closed) {
+      groups.push(
+        answers.map((answer, index) => button(`answer_${id}_${answer.answerId}_b`, `🔥 ${letter(index)}`, ButtonStyle.Danger)),
+      );
+    }
+    if (hint) groups.push([hint]);
+  } else if (!closed) {
+    const typed = [button(`answertext_${id}`, `✏️ ${t(quiz.locale, "answerButton")}`, ButtonStyle.Primary)];
+    if (quiz.rules.confidence) {
+      typed.push(button(`answertext_${id}_b`, `🔥 ${t(quiz.locale, "wagerButton")}`, ButtonStyle.Danger));
+    }
+    if (hint) typed.push(hint);
+    groups.push(typed);
+  }
+
+  // Six answers with wagers and a hint fill the five rows Discord allows.
+  return groups
+    .flatMap((group) =>
+      Array.from({ length: Math.ceil(group.length / ButtonsPerRow) }, (_, row) =>
+        group.slice(row * ButtonsPerRow, (row + 1) * ButtonsPerRow),
+      ),
+    )
+    .slice(0, 5)
+    .map((components) => ({ type: ComponentType.ActionRow, components }));
+}
+
+/**
+ * Builds the question message: the question and its answers, a live countdown (Discord's relative timestamp,
+ * which ticks on every player's screen without edits), how many have answered, and the buttons.
+ *
+ * @param quiz - The quiz state.
+ * @param question - The question.
+ * @param questionNumber - Its 1-based number in the round.
+ * @param phase - Whether the question is open, paused or closed.
+ * @param imageUrl - A picture to show, if any.
+ * @returns The channel message body.
+ */
+export function buildQuestionMessage(
+  quiz: QuizState,
+  question: Question,
+  questionNumber: number,
+  phase: QuestionPhase,
+  imageUrl: string | undefined,
+): RESTPostAPIChannelMessageJSONBody {
+  const { locale } = quiz;
+  const type = question.type ?? QuestionType.Choice;
+  const answers = displayedAnswers(quiz, question);
+  const lines = [`**${question.question}**`];
+  if (isButtonQuestion(question) || type === QuestionType.Order) {
+    lines.push("", ...answers.map((answer, index) => `**${letter(index)}** · ${answer.answer}`));
+  }
+
+  const instructions =
+    type === QuestionType.Typed
+      ? t(locale, "typeAnswer")
+      : type === QuestionType.Number
+        ? t(locale, "typeNumber")
+        : type === QuestionType.Order
+          ? t(locale, "typeOrder")
+          : t(locale, "pickAnswer");
+  lines.push("", `-# ${instructions}`);
+  if (quiz.rules.confidence && phase === "open") {
+    lines.push(`-# ${t(locale, "wagerExplained")}`);
+  }
+
+  const answered = t(locale, "answeredCount", { count: quiz.answers.length });
+  const status =
+    phase === "closed"
+      ? `🔒 ${t(locale, "closed")} · ${answered}`
+      : phase === "paused"
+        ? `⏸️ ${t(locale, "paused")} · ${answered}`
+        : `⏱️ ${t(locale, "endsIn", { time: `<t:${Math.ceil((quiz.questionEndsAt ?? 0) / 1000)}:R>` })} · ${answered}`;
+  lines.push("", status);
+
+  const title = quiz.onlyUserIds
+    ? t(locale, "tieBreakTitle")
+    : quiz.rounds.length > 1
+      ? t(locale, "roundQuestion", { round: quiz.roundIndex + 1, number: questionNumber })
+      : `${t(locale, "quizQuestion")} ${questionNumber}`;
+  const embed: APIEmbed = {
+    title,
+    description: lines.join("\n"),
+    color: phase === "closed" ? Colour.Closed : Colour.Question,
+  };
+  if (imageUrl) {
+    embed.image = { url: imageUrl };
+  }
+
+  return { embeds: [embed], components: buildQuestionButtons(quiz, question, phase) };
+}
+
+/**
+ * Describes the right answer in words.
+ *
+ * @param quiz - The quiz state.
+ * @param question - The question.
+ * @returns For example "C · Paris", "1969", or "B, D, A, C" for an order question.
+ */
+export function correctAnswerText(quiz: QuizState, question: Question): string {
+  switch (question.type ?? QuestionType.Choice) {
+    case QuestionType.Typed:
+      return question.acceptedAnswers?.[0] ?? question.answers[0]?.answer ?? "";
+    case QuestionType.Number:
+      return String(question.numericAnswer ?? "");
+    case QuestionType.Order: {
+      const shown = displayedAnswers(quiz, question).map((a) => a.answerId);
+      return question.answers.map((a) => letter(shown.indexOf(a.answerId))).join(", ");
+    }
+    case QuestionType.Choice:
+    case QuestionType.TrueFalse: {
+      const answers = displayedAnswers(quiz, question);
+      const index = answers.findIndex((a) => a.answerId === question.correctAnswerId);
+      return index >= 0 ? `${letter(index)} · ${answers[index]?.answer ?? ""}` : "";
+    }
+  }
+}
+
+/**
+ * Describes what a player answered.
+ *
+ * @param quiz - The quiz state.
+ * @param question - The question.
+ * @param answer - The player's answer.
+ * @returns For example "B · London", or what they typed.
+ */
+export function playerAnswerText(quiz: QuizState, question: Question, answer: RecordedAnswer): string {
+  if (isButtonQuestion(question)) {
+    const answers = displayedAnswers(quiz, question);
+    const index = answers.findIndex((a) => a.answerId === answer.answerId);
+    return index >= 0 ? `${letter(index)} · ${answers[index]?.answer ?? ""}` : "?";
+  }
+  if ((question.type ?? QuestionType.Choice) === QuestionType.Order) {
+    const shown = displayedAnswers(quiz, question).map((a) => a.answerId);
+    return parseOrderGuess(answer.text, shown)
+      .map((id) => letter(shown.indexOf(id)))
+      .join(", ");
+  }
+  return answer.text ?? "";
+}
+
+/**
+ * Builds the private message telling a player how they did.
+ *
+ * @param quiz - The quiz state, with the question scored.
+ * @param question - The question.
+ * @param answer - The player's answer.
+ * @returns The text for their confirmation message.
+ */
+export function buildRevealText(quiz: QuizState, question: Question, answer: RecordedAnswer): string {
+  const earned = quiz.lastPoints[answer.userId] ?? 0;
+  const theirs = playerAnswerText(quiz, question, answer);
+  if (quiz.correctUsersForQuestion.includes(answer.userId)) {
+    return t(quiz.locale, "youRight", { answer: theirs, points: points(quiz.locale, earned) });
+  }
+  const penalty = earned < 0 ? t(quiz.locale, "wagerLost", { points: points(quiz.locale, -earned) }) : "";
+  return t(quiz.locale, "youWrong", { answer: theirs, correct: correctAnswerText(quiz, question), penalty });
+}
+
+/**
+ * Builds the reveal posted after a question: the right answer, how many got it, the explanation, and who was knocked out.
+ *
+ * @param quiz - The quiz state, with the question scored.
+ * @param question - The question.
+ * @param questionNumber - Its 1-based number.
+ * @param explanationImageUrl - The explanation picture, if any.
+ * @returns The channel message body.
+ */
+export function buildSummaryMessage(
+  quiz: QuizState,
+  question: Question,
+  questionNumber: number,
+  explanationImageUrl: string | undefined,
+): RESTPostAPIChannelMessageJSONBody {
+  const { locale } = quiz;
+  const lines = [
+    t(locale, "correctCount", { count: quiz.correctUsersForQuestion.length }),
+    t(locale, "correctAnswer", { answer: correctAnswerText(quiz, question) }),
+  ];
+  if (question.explanation) {
+    lines.push(t(locale, "explanation", { text: question.explanation }));
+  }
+  if (quiz.lastEliminated && quiz.lastEliminated.length > 0) {
+    lines.push("", t(locale, "eliminated", { names: joinNames(locale, quiz.lastEliminated.map((id) => `<@${id}>`)) }));
+  }
+  if (quiz.tieBreakWinner) {
+    lines.push("", t(locale, "winnerOne", { names: `<@${quiz.tieBreakWinner}>` }));
+  }
+
+  const embed: APIEmbed = {
+    title: t(locale, "summaryTitle", { number: questionNumber }),
+    description: lines.join("\n"),
+    color: Colour.Results,
+  };
+  if (explanationImageUrl) {
+    embed.image = { url: explanationImageUrl };
+  }
+  return { embeds: [embed], allowed_mentions: { parse: [] } };
 }

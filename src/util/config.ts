@@ -11,6 +11,8 @@ import { QuizManagerFactoryManager } from "../handlers/quizManagerFactoryManager
 import { OAuth2Relay } from "./oauth2Relay.js";
 import { GuildQuizConfigStorage } from "./guildQuizConfigStorage.js";
 import { QuizMasterAccess } from "./quizMasterAccess.js";
+import { PlayerStatsStorage } from "./playerStatsStorage.js";
+import { GameHistoryStorage } from "./gameHistoryStorage.js";
 
 /**
  * Singleton configuration class that initializes and holds all shared
@@ -33,6 +35,8 @@ export class Config {
   public static oauth2Relay: OAuth2Relay;
   public static guildQuizConfigStorage: GuildQuizConfigStorage;
   public static quizMasterAccess: QuizMasterAccess;
+  public static playerStatsStorage: PlayerStatsStorage;
+  public static gameHistoryStorage: GameHistoryStorage;
 
   private static _initialized = false;
   private static _initializePromise: Promise<Config> | null = null;
@@ -148,6 +152,8 @@ export class Config {
       quizManagerFactory ??
       new QuizManagerFactoryManager(defaultQuizMethodFactory);
     Config.quizMasterAccess = new QuizMasterAccess(Config.guildQuizConfigStorage, Config.rest);
+    Config.playerStatsStorage = new PlayerStatsStorage(getEnvVarOrDefault("AZURE_STORAGE_CONNECTION_STRING"));
+    Config.gameHistoryStorage = new GameHistoryStorage(getEnvVarOrDefault("AZURE_STORAGE_CONNECTION_STRING"));
     Config.discordBotService =
       discordBotService ??
       new DiscordBotService(
@@ -160,6 +166,7 @@ export class Config {
           Config.rest,
           Config.quizMasterAccess,
           Config.guildQuizConfigStorage,
+          Config.playerStatsStorage,
         ),
         Config.rest,
         Config.guildQuizConfigStorage,
@@ -169,6 +176,8 @@ export class Config {
     await Config.questionStorage.initialize();
     await Config.guildStorage.initialize();
     await Config.guildQuizConfigStorage.initialize();
+    await Config.playerStatsStorage.initialize();
+    await Config.gameHistoryStorage.initialize();
 
     Config._initialized = true;
     return new Config();

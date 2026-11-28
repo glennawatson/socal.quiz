@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DiscordBotService } from "../../src/handlers/discordBotService.js";
+import { DiscordBotService, isPlayerInteraction } from "../../src/handlers/discordBotService.js";
 import { QuizMasterRoleName, type QuizMasterAccess } from "../../src/util/quizMasterAccess.js";
 import type { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.js";
 import {
@@ -95,6 +95,20 @@ describe("DiscordBotService", () => {
     expect(commandManager.registerDefaultCommands).toHaveBeenCalledWith(
       "guildId",
     );
+  });
+
+  it("sends the buttons and form of a live question to the quiz manager", () => {
+    const component = (custom_id: string) => ({ type: InteractionType.MessageComponent, data: { custom_id } }) as any as APIInteraction;
+    expect(isPlayerInteraction(component("answer_q_a"))).toBe(true);
+    expect(isPlayerInteraction(component("answertext_q"))).toBe(true);
+    expect(isPlayerInteraction(component("hint_q"))).toBe(true);
+    expect(isPlayerInteraction(component("practice_q_a_0_0"))).toBe(false);
+    expect(
+      isPlayerInteraction({ type: InteractionType.ModalSubmit, data: { custom_id: "answermodal_q" } } as any as APIInteraction),
+    ).toBe(true);
+    expect(
+      isPlayerInteraction({ type: InteractionType.ModalSubmit, data: { custom_id: "edit_question_q" } } as any as APIInteraction),
+    ).toBe(false);
   });
 
   it("should handle unknown interaction type", async () => {

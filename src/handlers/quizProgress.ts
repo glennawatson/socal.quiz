@@ -1,0 +1,245 @@
+import { type Question, QuestionType } from "../question.interfaces.js";
+import { QuizFormat } from "../quizConfig.interfaces.js";
+import type { AnswerEvent } from "./answerEvent.interfaces.js";
+import { addScores, rankScores } from "./scoreboard.js";
+import { scoreQuestion } from "./scoring.js";
+import { displayedAnswers, getCurrentQuestion, type QuizState } from "./quizState.interfaces.js";
+
+/** What happened to an incoming player event. */
+export type RecordOutcome = "answer" | "hint" | "ignored";
+
+/**
+ * Clears the per-question state and makes a question current.
+ *
+ * @param quiz - The quiz state, updated in place.
+ * @param question - The question about to be shown.
+ */
+export function startQuestion(quiz: QuizState, question: Question): void {
+  quiz.currentQuestionId = question.questionId;
+  quiz.answers = [];
+  quiz.hintsUsed = [];
+  quiz.answeredUsersForQuestion = [];
+  quiz.correctUsersForQuestion = [];
+  quiz.lastPoints = {};
+  quiz.lastEliminated = [];
+  quiz.paused = false;
+}
+
+/**
+ * Applies a player's answer or hint request to the current question. Each player's first answer counts;
+ * answers for another question, from knocked-out players, or from players outside a tie-breaker are ignored.
+ *
+ * @param quiz - The quiz state, updated in place.
+ * @param event - What the player did.
+ * @param elapsedMs - How long after the question opened it arrived, not counting pauses.
+ * @returns Whether it was recorded as an answer, a hint, or ignored.
+ */
+export function recordAnswer(quiz: QuizState, event: AnswerEvent, elapsedMs: number): RecordOutcome {
+  const current = getCurrentQuestion(quiz);
+  if (!current) return "ignored";
+  if (event.questionId !== undefined && event.questionId !== current.question.questionId) return "ignored";
+  if (quiz.onlyUserIds && !quiz.onlyUserIds.includes(event.userId)) return "ignored";
+  if (quiz.eliminated.includes(event.userId)) return "ignored";
+  if (quiz.answeredUsersForQuestion.includes(event.userId)) return "ignored";
+
+  if (event.kind === "hint") {
+    if (!quiz.hintsUsed.includes(event.userId)) quiz.hintsUsed.push(event.userId);
+    return "hint";
+  }
+
+  const type = current.question.type ?? QuestionType.Choice;
+  const isChoice = type === QuestionType.Choice || type === QuestionType.TrueFalse;
+  if (isChoice && !current.question.answers.some((a) => a.answerId === event.selectedAnswerId)) return "ignored";
+  if (!isChoice && (event.text ?? "").trim() === "") return "ignored";
+
+  const teamId = event.roles?.find((role) => quiz.teamRoleIds.includes(role));
+  if (teamId) quiz.teams[event.userId] = teamId;
+  if (!quiz.players.includes(event.userId)) quiz.players.push(event.userId);
+
+  quiz.answeredUsersForQuestion.push(event.userId);
+  quiz.answers.push({
+    userId: event.userId,
+    answerId: event.selectedAnswerId,
+    text: event.text,
+    boosted: quiz.rules.confidence && event.boosted === true,
+    hintUsed: quiz.hintsUsed.includes(event.userId),
+    elapsedMs: Math.max(0, elapsedMs),
+    teamId,
+    token: event.token,
+    applicationId: event.applicationId,
+  });
+  return "answer";
+}
+
+/**
+ * Scores the current question into the round, updates streaks and stats, and in the last-one-standing format
+ * knocks out everyone still in who got it wrong or did not answer.
+ *
+ * @param quiz - The quiz state, updated in place.
+ * @param question - The question that just closed.
+ * @param timeLimitMs - How long it was open for.
+ * @param multiplier - The round's points multiplier.
+ */
+export function finishQuestion(quiz: QuizState, question: Question, timeLimitMs: number, multiplier: number): void {
+  const result = scoreQuestion({
+    question,
+    answers: quiz.answers,
+    timeLimitMs,
+    rules: quiz.rules,
+    multiplier,
+    streaks: quiz.streaks,
+    displayOrder: quiz.displayOrders[question.questionId],
+  });
+
+  quiz.roundScores = addScores(quiz.roundScores, result.points);
+  quiz.lastPoints = result.points;
+  quiz.streaks = result.streaks;
+  quiz.correctUsersForQuestion = result.correctUserIds;
+
+  for (const [userId, streak] of Object.entries(result.streaks)) {
+    quiz.bestStreaks[userId] = Math.max(quiz.bestStreaks[userId] ?? 0, streak);
+  }
+  for (const answer of quiz.answers) {
+    quiz.answeredCounts[answer.userId] = (quiz.answeredCounts[answer.userId] ?? 0) + 1;
+  }
+  for (const userId of result.correctUserIds) {
+    quiz.correctCounts[userId] = (quiz.correctCounts[userId] ?? 0) + 1;
+    quiz.roundCorrect[userId] = (quiz.roundCorrect[userId] ?? 0) + 1;
+    const elapsed = quiz.answers.find((a) => a.userId === userId)?.elapsedMs;
+    if (elapsed !== undefined) {
+      quiz.fastestCorrectMs[userId] = Math.min(quiz.fastestCorrectMs[userId] ?? elapsed, elapsed);
+    }
+  }
+
+  quiz.questionStats.push({
+    questionId: question.questionId,
+    question: question.question,
+    roundIndex: quiz.roundIndex,
+    answered: quiz.answers.length,
+    correct: result.correctUserIds.length,
+  });
+
+  if (quiz.format === QuizFormat.LastStanding) {
+    const knockedOut = quiz.players.filter(
+      (userId) => !quiz.eliminated.includes(userId) && !result.correctUserIds.includes(userId),
+    );
+    // If nobody got it right, nobody goes out; otherwise the game could end with no winner.
+    if (knockedOut.length < aliveCount(quiz)) {
+      quiz.eliminated.push(...knockedOut);
+      quiz.lastEliminated = knockedOut;
+    }
+  }
+}
+
+/**
+ * Counts the players still in the game.
+ *
+ * @param quiz - The quiz state.
+ * @returns Players who have answered and are not knocked out.
+ */
+export function aliveCount(quiz: QuizState): number {
+  return quiz.players.filter((userId) => !quiz.eliminated.includes(userId)).length;
+}
+
+/**
+ * Whether a last-one-standing game is decided.
+ *
+ * @param quiz - The quiz state.
+ * @returns True when one player or fewer is still in.
+ */
+export function isLastStandingDecided(quiz: QuizState): boolean {
+  return quiz.format === QuizFormat.LastStanding && quiz.players.length > 1 && aliveCount(quiz) <= 1;
+}
+
+/**
+ * Adds the round's scores to the game totals and counts perfect rounds (every question right, at least three).
+ *
+ * @param quiz - The quiz state, updated in place.
+ * @param questionsPlayed - How many questions the round played.
+ */
+export function finishRound(quiz: QuizState, questionsPlayed: number): void {
+  quiz.currentQuestionId = undefined;
+  quiz.totalScores = addScores(quiz.totalScores, quiz.roundScores);
+  if (questionsPlayed >= 3) {
+    for (const [userId, correct] of Object.entries(quiz.roundCorrect)) {
+      if (correct === questionsPlayed) quiz.perfectRounds[userId] = (quiz.perfectRounds[userId] ?? 0) + 1;
+    }
+  }
+  quiz.roundCorrect = {};
+}
+
+/**
+ * Finds players tied for first place with a positive score.
+ *
+ * @param quiz - The quiz state.
+ * @returns The tied leaders, or an empty list when first place is clear.
+ */
+export function tiedLeaders(quiz: QuizState): string[] {
+  const ranked = rankScores(quiz.totalScores).filter((entry) => entry.rank === 1 && entry.score > 0);
+  return ranked.length > 1 ? ranked.map((entry) => entry.userId) : [];
+}
+
+/** A snapshot of a running quiz, kept as the orchestration's custom status for hints and the control panel. */
+export interface LiveStatus {
+  phase: "question" | "paused" | "between" | "finished";
+  bankName: string;
+  channelId: string;
+  roundIndex: number;
+  roundCount: number;
+  roundName: string;
+  questionNumber: number;
+  questionCount: number;
+  questionId?: string | undefined;
+  question?: string | undefined;
+  type?: string | undefined;
+  answers?: { answerId: string; letter: string; text: string }[] | undefined;
+  hint?: string | undefined;
+  /** Two wrong answers to remove for a 50:50 hint. */
+  fiftyFiftyAnswerIds?: string[] | undefined;
+  endsAt?: number | undefined;
+  answered: number;
+  players: number;
+  stillIn: number;
+  leaders: { userId: string; score: number }[];
+}
+
+/**
+ * Builds the live status for the current moment.
+ *
+ * @param quiz - The quiz state.
+ * @param phase - What the quiz is doing.
+ * @returns The status.
+ */
+export function liveStatus(quiz: QuizState, phase: LiveStatus["phase"]): LiveStatus {
+  const round = quiz.rounds[quiz.roundIndex];
+  const current = phase === "question" || phase === "paused" ? getCurrentQuestion(quiz) : undefined;
+  const answers = current ? displayedAnswers(quiz, current.question) : [];
+  const standings = rankScores(addScores(quiz.totalScores, phase === "finished" ? {} : quiz.roundScores));
+
+  return {
+    phase,
+    bankName: quiz.bankName,
+    channelId: quiz.channelId,
+    roundIndex: quiz.roundIndex,
+    roundCount: quiz.rounds.length,
+    roundName: round?.name ?? "",
+    questionNumber: current?.questionNumber ?? 0,
+    questionCount: round?.questions.length ?? 0,
+    questionId: current?.question.questionId,
+    question: current?.question.question,
+    type: current?.question.type ?? QuestionType.Choice,
+    answers: answers.map((a, index) => ({ answerId: a.answerId, letter: String.fromCharCode(65 + index), text: a.answer })),
+    hint: current?.question.hint,
+    fiftyFiftyAnswerIds: current
+      ? current.question.answers
+          .filter((a) => a.answerId !== current.question.correctAnswerId)
+          .slice(0, 2)
+          .map((a) => a.answerId)
+      : undefined,
+    endsAt: current ? quiz.questionEndsAt : undefined,
+    answered: quiz.answers.length,
+    players: quiz.players.length,
+    stillIn: aliveCount(quiz),
+    leaders: standings.slice(0, 10).map((entry) => ({ userId: entry.userId, score: entry.score })),
+  };
+}

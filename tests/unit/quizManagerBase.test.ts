@@ -2,12 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { REST } from "@discordjs/rest";
 import { QuizManagerBase } from "../../src/handlers/quizManagerBase.js";
 import {
-  APIChatInputApplicationCommandInteraction,
   APIInteraction,
-  APIInteractionResponse,
-  ChannelType,
   ComponentType,
+  InteractionResponseType,
   InteractionType,
+  MessageFlags,
 } from "discord-api-types/v10";
 import { createEphemeralResponse } from "../../src/util/interactionHelpers.js";
 import { IQuestionStorage } from "../../src/util/IQuestionStorage.interfaces.js";
@@ -15,19 +14,27 @@ import { QuizState } from "../../src/handlers/quizState.interfaces.js";
 import { Question } from "../../src/question.interfaces.js";
 import { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.js";
 import { defaultQuizConfig } from "../../shared/quizConfig.interfaces.js";
+import type { AnswerEvent } from "../../src/handlers/answerEvent.interfaces.js";
+import type { LiveStatus } from "../../src/handlers/quizProgress.js";
 
 class QuizManagerBaseImpl extends QuizManagerBase {
+  public raised: AnswerEvent[] = [];
+  public live: LiveStatus | undefined;
+  public running = true;
+
   public async runQuiz(_quiz: QuizState): Promise<void> {}
   public async stopQuiz(_guildId: string, _channelId: string): Promise<void> {}
   public async nextQuizQuestion(_guildId: string, _channelId: string): Promise<void> {}
   public async skipRound(_guildId: string, _channelId: string): Promise<void> {}
-  public async answerInteraction(
-    _guildId: string,
-    _channelId: string,
-    _userId: string,
-    _selectedAnswerId: string,
-  ): Promise<APIInteractionResponse> {
-    return createEphemeralResponse("answerInteraction called");
+  public async extendTime(_guildId: string, _channelId: string, _seconds: number): Promise<void> {}
+  public async pauseQuiz(_guildId: string, _channelId: string): Promise<void> {}
+  public async resumeQuiz(_guildId: string, _channelId: string): Promise<void> {}
+  public async raiseAnswer(_guildId: string, _channelId: string, event: AnswerEvent): Promise<boolean> {
+    this.raised.push(event);
+    return this.running;
+  }
+  public async getLiveStatus(_guildId: string, _channelId: string): Promise<LiveStatus | undefined> {
+    return this.live;
   }
 
   constructor(rest: REST, quizStorage: IQuestionStorage, configStorage: GuildQuizConfigStorage) {
@@ -35,7 +42,7 @@ class QuizManagerBaseImpl extends QuizManagerBase {
   }
 }
 
-function createQuestion(id: string, text = `Question ${id}?`): Question {
+function createQuestion(id: string, text = `Question ${id}?`, tags?: string[]): Question {
   return {
     questionId: id,
     question: text,
@@ -45,126 +52,169 @@ function createQuestion(id: string, text = `Question ${id}?`): Question {
     ],
     correctAnswerId: `${id}-a1`,
     questionShowTimeMs: 50,
+    ...(tags ? { tags } : {}),
   };
+}
+
+function liveStatus(overrides: Partial<LiveStatus> = {}): LiveStatus {
+  return {
+    phase: "question",
+    bankName: "bank1",
+    channelId: "channel123",
+    roundIndex: 0,
+    roundCount: 1,
+    roundName: "bank1",
+    questionNumber: 1,
+    questionCount: 3,
+    questionId: "q1",
+    question: "What is it?",
+    type: "choice",
+    answers: [
+      { answerId: "a1", letter: "A", text: "One" },
+      { answerId: "a2", letter: "B", text: "Two" },
+      { answerId: "a3", letter: "C", text: "Three" },
+      { answerId: "a4", letter: "D", text: "Four" },
+    ],
+    fiftyFiftyAnswerIds: ["a2", "a4"],
+    answered: 0,
+    players: 0,
+    stillIn: 0,
+    leaders: [],
+    ...overrides,
+  };
+}
+
+function button(customId: string, overrides: Record<string, unknown> = {}): APIInteraction {
+  return {
+    type: InteractionType.MessageComponent,
+    guild_id: "guild123",
+    guild_locale: "en-US",
+    locale: "en-GB",
+    channel: { id: "channel123", type: 0 },
+    id: "interaction1",
+    application_id: "app123",
+    token: "token123",
+    version: 1,
+    data: { component_type: ComponentType.Button, custom_id: customId },
+    member: { user: { id: "user123" }, roles: ["role1"] },
+    ...overrides,
+  } as unknown as APIInteraction;
 }
 
 describe("QuizManagerBase", () => {
   let quizManagerBase: QuizManagerBaseImpl;
-  let restMock: REST;
   let quizStateStorageMock: IQuestionStorage;
   let configStorageMock: GuildQuizConfigStorage;
-  const bank = [createQuestion("q1"), createQuestion("q2"), createQuestion("q3")];
+  const bank = [createQuestion("q1", undefined, ["Science"]), createQuestion("q2"), createQuestion("q3", undefined, ["science"])];
 
   beforeEach(() => {
-    restMock = {} as REST;
     quizStateStorageMock = {
       getQuestionBank: vi.fn().mockResolvedValue({ name: "bank1", guildId: "guild123", questions: bank }),
-      deleteQuestionBank: vi.fn(),
-      getQuestionBankNames: vi.fn(),
-      generateQuestion: vi.fn(),
-      generateAnswer: vi.fn(),
-      upsertQuestionBank: vi.fn(),
     } as unknown as IQuestionStorage;
     configStorageMock = {
       getEffectiveConfig: vi.fn().mockResolvedValue({ ...defaultQuizConfig }),
     } as unknown as GuildQuizConfigStorage;
 
-    quizManagerBase = new QuizManagerBaseImpl(restMock, quizStateStorageMock, configStorageMock);
+    quizManagerBase = new QuizManagerBaseImpl({} as REST, quizStateStorageMock, configStorageMock);
   });
 
   const start = (options: Partial<Parameters<QuizManagerBaseImpl["startQuiz"]>[0]> = {}) =>
     quizManagerBase.startQuiz({ guildId: "guild123", channelId: "channel123", bankName: "bank1", ...options });
 
-  describe("startQuiz", () => {
-    it("should return an error if question bank name is null", async () => {
-      const response = await start({ bankName: null as any });
-      expect(response).toEqual(createEphemeralResponse("There is no valid question bank name"));
-    });
+  const startedQuiz = (spy: ReturnType<typeof vi.spyOn>): QuizState => spy.mock.calls[0]![0] as QuizState;
 
+  describe("startQuiz", () => {
     it("should return an error if question bank name is empty", async () => {
-      const response = await start({ bankName: "" });
-      expect(response).toEqual(createEphemeralResponse("There is no valid question bank name"));
+      expect(await start({ bankName: "" })).toEqual(createEphemeralResponse("There is no valid question bank name"));
     });
 
     it("should return an error if no questions are found", async () => {
-      quizStateStorageMock.getQuestionBank = vi
-        .fn()
-        .mockResolvedValue({ name: "bank123", guildId: "guild123", questions: [] });
-      const response = await start({ bankName: "bank123" });
-      expect(response).toEqual(
+      quizStateStorageMock.getQuestionBank = vi.fn().mockResolvedValue({ name: "bank123", guildId: "guild123", questions: [] });
+      expect(await start({ bankName: "bank123" })).toEqual(
         createEphemeralResponse("There are no valid questions in the question bank bank123"),
       );
     });
 
-    it("should play the whole bank as one round named after it when no rounds are set up", async () => {
+    it("plays the whole bank as one round with the configured rules, keeping nothing spare", async () => {
       const spy = vi.spyOn(quizManagerBase, "startQuizInternal");
 
-      await start();
+      await start({ locale: "es-ES" });
 
       expect(spy).toHaveBeenCalledWith({
         guildId: "guild123",
         channelId: "channel123",
+        bankName: "bank1",
         rounds: [{ name: "bank1", questions: bank }],
+        spareQuestions: [],
+        displayOrders: {},
         advanceMode: defaultQuizConfig.advanceMode,
         summaryDurationMs: defaultQuizConfig.summaryDurationMs,
         interQuestionMessages: defaultQuizConfig.interQuestionMessages,
+        rules: defaultQuizConfig.scoring,
+        format: "classic",
+        teamRoleIds: [],
+        locale: "es",
       });
+    });
+
+    it("prefers the guild's language over the server's", async () => {
+      vi.mocked(configStorageMock.getEffectiveConfig).mockResolvedValue({ ...defaultQuizConfig, locale: "de" });
+      const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
+      await start({ locale: "fr" });
+      expect(startedQuiz(runQuizSpy).locale).toBe("de");
     });
 
     it("should use the bank's configured rounds", async () => {
       vi.mocked(configStorageMock.getEffectiveConfig).mockResolvedValue({
         ...defaultQuizConfig,
         rounds: [
-          { name: "One", questionIds: ["q2"], questionTimeMs: 15000 },
-          { name: "Two", questionIds: ["q3", "q1"] },
+          { name: "One", questionIds: ["q2"], questionTimeMs: 15000, pointsMultiplier: 2 },
+          { name: "Two", questionIds: ["q3"] },
         ],
       });
       const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
 
       await start();
 
-      const quiz = runQuizSpy.mock.calls[0]![0];
+      const quiz = startedQuiz(runQuizSpy);
       expect(quiz.rounds.map((r) => r.name)).toEqual(["One", "Two"]);
       expect(quiz.rounds[0]!.questionTimeMs).toBe(15000);
-      expect(quiz.rounds[1]!.questions.map((q) => q.questionId)).toEqual(["q3", "q1"]);
+      expect(quiz.rounds[0]!.pointsMultiplier).toBe(2);
+      expect(quiz.spareQuestions.map((q) => q.questionId)).toEqual(["q1"]);
     });
 
     it("should play only the selected questions as one round", async () => {
       const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
-
       await start({ questionSelection: "3, 1" });
+      expect(startedQuiz(runQuizSpy).rounds[0]!.questions.map((q) => q.questionId)).toEqual(["q3", "q1"]);
+    });
 
-      const quiz = runQuizSpy.mock.calls[0]![0];
-      expect(quiz.rounds).toHaveLength(1);
-      expect(quiz.rounds[0]!.questions.map((q) => q.questionId)).toEqual(["q3", "q1"]);
+    it("plays only questions with a tag, ignoring case", async () => {
+      const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
+      await start({ tag: "SCIENCE" });
+      expect(startedQuiz(runQuizSpy).rounds[0]!.questions.map((q) => q.questionId)).toEqual(["q1", "q3"]);
+    });
+
+    it("plays a random number of questions", async () => {
+      const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
+      await start({ randomCount: 2 });
+      expect(startedQuiz(runQuizSpy).rounds[0]!.questions).toHaveLength(2);
     });
 
     it("should explain an invalid question selection", async () => {
-      const response = await start({ questionSelection: "9" });
-      expect(response).toEqual(
+      expect(await start({ questionSelection: "9" })).toEqual(
         createEphemeralResponse('"9" is outside the bank, which has questions 1 to 3.'),
       );
     });
 
-    it("should ignore a blank question selection", async () => {
-      const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
-
-      await start({ questionSelection: "  " });
-
-      expect(runQuizSpy.mock.calls[0]![0].rounds[0]!.questions).toHaveLength(3);
-    });
-
     it("should explain a round that does not exist", async () => {
-      const response = await start({ round: 2 });
-      expect(response).toEqual(createEphemeralResponse("Round 2 does not exist; this bank has 1."));
+      expect(await start({ round: 2 })).toEqual(createEphemeralResponse("Round 2 does not exist; this bank has 1."));
     });
 
     it("should let the command's mode override the configured mode", async () => {
       const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
-
       await start({ advanceMode: "manual" });
-
-      expect(runQuizSpy.mock.calls[0]![0].advanceMode).toBe("manual");
+      expect(startedQuiz(runQuizSpy).advanceMode).toBe("manual");
     });
   });
 
@@ -176,14 +226,13 @@ describe("QuizManagerBase", () => {
     });
 
     it("should return an error if there are no valid questions", async () => {
-      const response = await quizManagerBase.startQuizInternal(settings([]));
-      expect(response).toEqual(createEphemeralResponse("There are no valid questions"));
+      expect(await quizManagerBase.startQuizInternal(settings([]))).toEqual(
+        createEphemeralResponse("There are no valid questions"),
+      );
     });
 
     it("should return an error if there are invalid questions", async () => {
-      const response = await quizManagerBase.startQuizInternal(
-        settings([{ name: "Bank", questions: [createQuestion("q1", " ")] }]),
-      );
+      const response = await quizManagerBase.startQuizInternal(settings([{ name: "Bank", questions: [createQuestion("q1", " ")] }]));
       expect(response).toEqual(createEphemeralResponse("There are invalid questions with IDs: q1"));
     });
 
@@ -195,23 +244,23 @@ describe("QuizManagerBase", () => {
       const response = await quizManagerBase.startQuizInternal(settings(rounds));
 
       expect(stopQuizSpy).toHaveBeenCalledWith("guild123", "channel123");
-      expect(runQuizSpy).toHaveBeenCalledWith({
+      const quiz = startedQuiz(runQuizSpy);
+      expect(quiz).toMatchObject({
         guildId: "guild123",
         channelId: "channel123",
         rounds,
         roundIndex: 0,
-        currentQuestionId: undefined,
         roundScores: {},
         totalScores: {},
-        answeredUsersForQuestion: [],
-        correctUsersForQuestion: [],
+        answers: [],
+        players: [],
         advanceMode: "auto",
-        summaryDurationMs: 5000,
-        interQuestionMessages: [],
+        format: "classic",
+        locale: "en",
+        rules: defaultQuizConfig.scoring,
       });
-      expect(response).toEqual(
-        createEphemeralResponse("Quiz started with 1 round and 1 question in automatic mode."),
-      );
+      expect(Date.parse(quiz.startedAt)).not.toBeNaN();
+      expect(response).toEqual(createEphemeralResponse("Quiz started with 1 round and 1 question in automatic mode."));
     });
 
     it("should describe a manual multi-round quiz", async () => {
@@ -224,209 +273,131 @@ describe("QuizManagerBase", () => {
       });
 
       expect(response).toEqual(
-        createEphemeralResponse(
-          "Quiz started with 2 rounds and 3 questions in manual mode: use /next_question to move on.",
-        ),
+        createEphemeralResponse("Quiz started with 2 rounds and 3 questions in manual mode: use /next_question to move on."),
       );
     });
   });
 
-  describe("handleAnswerInteraction", () => {
-    it("should return an error if interaction ID is missing", async () => {
-      const interaction: APIInteraction = {
-        type: InteractionType.MessageComponent,
-        guild_id: "guild123",
-        channel: { id: "channel123", type: 0 },
-        channel_id: "channel123",
-        id: "interaction1",
-        application_id: "app123",
-        token: "token123",
-        version: 1,
-        data: {
-          id: "data1",
-          type: 1,
-          name: "name1",
-          custom_id: "quiz__answer123",
+  describe("handlePlayerInteraction", () => {
+    it("needs a server channel and member", async () => {
+      expect(await quizManagerBase.handlePlayerInteraction(button("answer_q1_a1", { guild_id: undefined }))).toEqual(
+        createEphemeralResponse("This only works in a server channel."),
+      );
+    });
+
+    it("rejects other interaction types", async () => {
+      const response = await quizManagerBase.handlePlayerInteraction(
+        button("x", { type: InteractionType.ApplicationCommand }),
+      );
+      expect(response).toEqual(createEphemeralResponse("Invalid interaction type."));
+    });
+
+    it("passes an answer with the player's roles and token, and confirms privately", async () => {
+      const response = await quizManagerBase.handlePlayerInteraction(button("answer_q1_a1"));
+
+      expect(quizManagerBase.raised).toEqual([
+        {
+          userId: "user123",
+          roles: ["role1"],
+          token: "token123",
+          applicationId: "app123",
+          kind: "answer",
+          questionId: "q1",
+          selectedAnswerId: "a1",
+          boosted: false,
         },
-        member: { user: { id: "user123", username: "user", discriminator: "0001" } },
-      } as any;
-
-      const response =
-        await quizManagerBase.handleAnswerInteraction(interaction);
+      ]);
       expect(response).toEqual(
-        createEphemeralResponse("Could not find a valid interaction id"),
+        createEphemeralResponse("Your answer is locked in. Your first answer to each question is the one that counts."),
       );
     });
 
-    it("should return an error if interaction type is invalid", async () => {
-      const interaction: APIInteraction = {
-        type: InteractionType.ApplicationCommand,
-        guild_id: "guild123",
-        channel: { id: "channel123", type: 0 },
-        channel_id: "channel123",
-        id: "interaction1",
-        application_id: "app123",
-        token: "token123",
-        version: 1,
-        data: { id: "data1", type: 1, name: "name1" },
-      } as any;
+    it("marks a wager and replies in the player's language", async () => {
+      const response = await quizManagerBase.handlePlayerInteraction(button("answer_q1_a1_b", { locale: "es-ES" }));
+      expect(quizManagerBase.raised[0]!.boosted).toBe(true);
+      expect(response).toEqual(createEphemeralResponse("🔥 ¡Apuesta hecha! Tu respuesta está registrada."));
+    });
 
-      const response =
-        await quizManagerBase.handleAnswerInteraction(interaction);
-      expect(response).toEqual(
-        createEphemeralResponse("Invalid interaction type."),
+    it("says so when no quiz received the answer", async () => {
+      quizManagerBase.running = false;
+      expect(await quizManagerBase.handlePlayerInteraction(button("answer_q1_a1"))).toEqual(
+        createEphemeralResponse("There's no question open right now."),
       );
     });
 
-    it("should return an error if guild_id is missing", async () => {
-      const interaction: APIInteraction = {
-        type: InteractionType.MessageComponent,
-        guild_id: undefined,
-        channel: { id: "channel123", type: 0 },
-        channel_id: "channel123",
-        id: "interaction1",
-        application_id: "app123",
-        token: "token123",
-        version: 1,
-        data: { id: "data1", type: 1, name: "name1" },
-      } as any;
-
-      const response =
-        await quizManagerBase.handleAnswerInteraction(interaction);
-      expect(response).toEqual(
-        createEphemeralResponse("Must have a valid guild id."),
-      );
-    });
-
-    it("should return an error if channel id is missing", async () => {
-      const interaction: APIInteraction = {
-        type: InteractionType.MessageComponent,
-        guild_id: "guild123",
-        channel: { id: undefined, type: 0 },
-        channel_id: undefined,
-        id: "interaction1",
-        application_id: "app123",
-        token: "token123",
-        version: 1,
-        data: { id: "data1", type: 1, name: "name1" },
-      } as any;
-
-      const response =
-        await quizManagerBase.handleAnswerInteraction(interaction);
-      expect(response).toEqual(
-        createEphemeralResponse("Must have a valid channel"),
-      );
-    });
-
-    it("should return an error if interaction ID is missing", async () => {
-      const interaction: APIInteraction = {
-        app_permissions: "",
-        authorizing_integration_owners: {},
-        entitlements: [],
-        locale: "en-US",
-        type: InteractionType.MessageComponent,
-        guild_id: "guild123",
-        channel: { id: "channel123", type: ChannelType.GuildVoice },
-        channel_id: "channel123",
-        id: "interaction1",
-        application_id: "app123",
-        token: "token123",
-        version: 1,
-        data: { component_type: ComponentType.Button, custom_id: "_" },
-      } as any as APIInteraction;
-
-      const response =
-        await quizManagerBase.handleAnswerInteraction(interaction);
-      expect(response).toEqual(
+    it("rejects an unknown button", async () => {
+      expect(await quizManagerBase.handlePlayerInteraction(button("_"))).toEqual(
         createEphemeralResponse("Could not find a valid answer response"),
       );
     });
 
-    it("should return an error if selected answer ID is missing", async () => {
-      const interaction: APIChatInputApplicationCommandInteraction = {
-        type: InteractionType.MessageComponent,
-        guild_id: "guild123",
-        channel: { id: "channel123", type: 0 },
-        channel_id: "channel123",
-        id: "interaction1",
-        application_id: "app123",
-        token: "token123",
-        version: 1,
-        data: {
-          id: "data1",
-          type: 1,
-          name: "name1",
-          component_type: ComponentType.Button,
-          custom_id: "quiz_",
-        },
-      } as any as APIChatInputApplicationCommandInteraction;
+    it("opens the typed-answer form for the open question", async () => {
+      quizManagerBase.live = liveStatus({ type: "number" });
+      const response = await quizManagerBase.handlePlayerInteraction(button("answertext_q1_b"));
 
-      const response =
-        await quizManagerBase.handleAnswerInteraction(interaction);
-      expect(response).toEqual(
-        createEphemeralResponse("Could not find a valid answer response"),
+      expect(response.type).toBe(InteractionResponseType.Modal);
+      const data = (response as { data: { custom_id: string; title: string; components: unknown[] } }).data;
+      expect(data.custom_id).toBe("answermodal_q1_b");
+      expect(data.title).toBe("🔥 Your answer");
+      expect(JSON.stringify(data.components)).toContain("Your number");
+    });
+
+    it("does not open the form for a question that has closed", async () => {
+      quizManagerBase.live = liveStatus({ questionId: "q2" });
+      expect(await quizManagerBase.handlePlayerInteraction(button("answertext_q1"))).toEqual(
+        createEphemeralResponse("There's no question open right now."),
       );
     });
 
-    it("should return an error if user ID is missing", async () => {
-      const interaction: APIChatInputApplicationCommandInteraction = {
-        type: InteractionType.MessageComponent,
+    it("passes a typed answer from the form", async () => {
+      const modal = {
+        type: InteractionType.ModalSubmit,
         guild_id: "guild123",
         channel: { id: "channel123", type: 0 },
-        channel_id: "channel123",
-        id: "interaction1",
         application_id: "app123",
         token: "token123",
-        version: 1,
+        member: { user: { id: "user123" }, roles: [] },
         data: {
-          id: "data1",
-          type: 1,
-          name: "name1",
-          component_type: ComponentType.Button,
-          custom_id: "quiz_123_answer123",
+          custom_id: "answermodal_q1",
+          components: [
+            { type: ComponentType.Label, component: { type: ComponentType.TextInput, custom_id: "answer", value: "Paris" } },
+          ],
         },
-        member: undefined,
-      } as any as APIChatInputApplicationCommandInteraction;
+      } as unknown as APIInteraction;
 
-      const response =
-        await quizManagerBase.handleAnswerInteraction(interaction);
+      await quizManagerBase.handlePlayerInteraction(modal);
+
+      expect(quizManagerBase.raised[0]).toMatchObject({ kind: "answer", questionId: "q1", text: "Paris", boosted: false });
+    });
+
+    it("gives the written hint and records it", async () => {
+      quizManagerBase.live = liveStatus({ hint: "It's in France" });
+      const response = await quizManagerBase.handlePlayerInteraction(button("hint_q1"));
+
       expect(response).toEqual(
-        createEphemeralResponse("Could not find a valid user id"),
+        createEphemeralResponse("💡 Hint: It's in France. Using a hint halves your points for this question."),
+      );
+      expect(quizManagerBase.raised[0]).toMatchObject({ kind: "hint", questionId: "q1", userId: "user123" });
+    });
+
+    it("gives a 50:50 that names two wrong answers by their letters", async () => {
+      quizManagerBase.live = liveStatus();
+      const response = await quizManagerBase.handlePlayerInteraction(button("hint_q1"));
+      expect(response).toEqual(
+        createEphemeralResponse("💡 50:50: it's not B or D. Using a hint halves your points for this question."),
       );
     });
 
-    it("should call answerInteraction with correct parameters", async () => {
-      const interaction: APIChatInputApplicationCommandInteraction = {
-        type: InteractionType.MessageComponent,
-        guild_id: "guild123",
-        channel: { id: "channel123", type: 0 },
-        channel_id: "channel123",
-        id: "interaction1",
-        application_id: "app123",
-        token: "token123",
-        version: 1,
-        data: {
-          id: "data1",
-          type: 1,
-          name: "name1",
-          custom_id: "quiz_123_answer123",
-        },
-        member: { user: { id: "user123", username: "user", discriminator: "0001" } },
-      } as any;
+    it("says when there is no hint", async () => {
+      quizManagerBase.live = liveStatus({ fiftyFiftyAnswerIds: [] });
+      const response = await quizManagerBase.handlePlayerInteraction(button("hint_q1"));
+      expect(response).toEqual(createEphemeralResponse("There's no hint for this question."));
+      expect(quizManagerBase.raised).toHaveLength(0);
+    });
 
-      const answerInteractionSpy = vi.spyOn(
-        quizManagerBase,
-        "answerInteraction",
-      );
-
-      await quizManagerBase.handleAnswerInteraction(interaction);
-
-      expect(answerInteractionSpy).toHaveBeenCalledWith(
-        "guild123",
-        "channel123",
-        "user123",
-        "answer123",
-      );
+    it("keeps replies private", async () => {
+      const response = await quizManagerBase.handlePlayerInteraction(button("answer_q1_a1"));
+      expect((response as { data: { flags: number } }).data.flags).toBe(MessageFlags.Ephemeral);
     });
   });
 });

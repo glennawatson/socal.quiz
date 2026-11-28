@@ -1,0 +1,94 @@
+import { odata, TableClient, type TableEntity } from "@azure/data-tables";
+import { fromJsonProperties, toJsonProperties } from "./tableJson.js";
+import type { GameRecord, QuestionStatView } from "../../shared/history.interfaces.js";
+
+interface GameColumns {
+  gameId: string;
+  bankName: string;
+  channelId: string;
+  startedAt: string;
+  endedAt: string;
+  playerCount: number;
+  [jsonColumn: string]: unknown;
+}
+
+/** Stores finished games per guild in Azure Table Storage, newest first, for the history page. */
+export class GameHistoryStorage {
+  private readonly client: TableClient;
+
+  /**
+   * @param connectionString - The Azure Storage connection string.
+   * @param tableClient - An optional pre-constructed TableClient instance.
+   */
+  constructor(connectionString?: string, tableClient?: TableClient) {
+    const connection = connectionString ?? process.env.AZURE_STORAGE_CONNECTION_STRING;
+    if (!tableClient && !connection) throw new Error("Invalid connection string");
+    this.client = tableClient ?? TableClient.fromConnectionString(connection ?? "", "QuizGames");
+  }
+
+  /**
+   * Creates the table if it does not exist.
+   *
+   * @returns A promise that resolves when the table exists.
+   */
+  public async initialize(): Promise<void> {
+    await this.client.createTable();
+  }
+
+  /**
+   * Saves a finished game.
+   *
+   * @param record - The game.
+   * @returns A promise that resolves when it is saved.
+   */
+  public async add(record: GameRecord): Promise<void> {
+    // Row keys sort ascending, so an inverted timestamp lists the newest game first.
+    const rowKey = `${String(9_999_999_999_999 - Date.parse(record.endedAt)).padStart(13, "0")}-${record.gameId}`;
+    await this.client.upsertEntity(
+      {
+        partitionKey: record.guildId,
+        rowKey,
+        gameId: record.gameId,
+        bankName: record.bankName,
+        channelId: record.channelId,
+        startedAt: record.startedAt,
+        endedAt: record.endedAt,
+        playerCount: record.playerCount,
+        ...toJsonProperties("winners", record.winners),
+        ...toJsonProperties("scores", record.scores),
+        ...toJsonProperties("questionStats", record.questionStats),
+      },
+      "Replace",
+    );
+  }
+
+  /**
+   * Lists a guild's most recent games.
+   *
+   * @param guildId - The guild.
+   * @param limit - How many to return.
+   * @returns The games, newest first.
+   */
+  public async list(guildId: string, limit = 20): Promise<GameRecord[]> {
+    const games: GameRecord[] = [];
+    const entities = this.client.listEntities<TableEntity<GameColumns>>({
+      queryOptions: { filter: odata`PartitionKey eq ${guildId}` },
+    });
+    for await (const entity of entities) {
+      games.push({
+        gameId: entity.gameId,
+        guildId,
+        bankName: entity.bankName,
+        channelId: entity.channelId,
+        startedAt: entity.startedAt,
+        endedAt: entity.endedAt,
+        playerCount: entity.playerCount,
+        winners: fromJsonProperties<string[]>(entity, "winners") ?? [],
+        scores: fromJsonProperties<Record<string, number>>(entity, "scores") ?? {},
+        questionStats: fromJsonProperties<QuestionStatView[]>(entity, "questionStats") ?? [],
+      });
+      if (games.length >= limit) break;
+    }
+    return games;
+  }
+}

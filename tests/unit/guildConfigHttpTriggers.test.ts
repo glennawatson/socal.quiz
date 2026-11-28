@@ -288,6 +288,34 @@ describe("guildConfigHttpTriggers", () => {
         expect.objectContaining({ quizMasterRoleId: "new" }),
       );
     });
+
+    it("keeps what the bot tracks: the current winners and when each schedule last ran", async () => {
+      validateAuthMock.mockResolvedValue({ userId: "user-1", guildId: "guild-1", canManageGuild: true });
+      isErrorResponseMock.mockReturnValue(false);
+      mockGuildQuizConfigStorage.getConfig.mockResolvedValue({
+        guildId: "guild-1",
+        scope: "default",
+        lastWinnerUserIds: ["champ"],
+        schedules: [{ scheduleId: "s1", bankName: "B", channelId: "c", daysOfWeek: [1], timeUtc: "10:00", lastRunUtc: "then", eventCreatedForUtc: "soon" }],
+      });
+
+      const body = JSON.stringify({
+        scope: "default",
+        lastWinnerUserIds: ["me"],
+        schedules: [
+          { scheduleId: "s1", bankName: "B2", channelId: "c", daysOfWeek: [2], timeUtc: "11:00", lastRunUtc: "forged" },
+          { scheduleId: "s2", bankName: "New", channelId: "c", daysOfWeek: [3], timeUtc: "12:00" },
+        ],
+      });
+      await upsertGuildConfigHandler(createMockHttpRequest({ method: "PUT", body }), createMockContext());
+
+      const saved = mockGuildQuizConfigStorage.upsertConfig.mock.calls[0]![0] as GuildQuizConfig;
+      expect(saved.lastWinnerUserIds).toEqual(["champ"]);
+      expect(saved.schedules).toEqual([
+        { scheduleId: "s1", bankName: "B2", channelId: "c", daysOfWeek: [2], timeUtc: "11:00", lastRunUtc: "then", eventCreatedForUtc: "soon" },
+        { scheduleId: "s2", bankName: "New", channelId: "c", daysOfWeek: [3], timeUtc: "12:00", lastRunUtc: undefined, eventCreatedForUtc: undefined },
+      ]);
+    });
   });
 
   describe("getGuildRolesHandler", () => {

@@ -1,0 +1,128 @@
+import { app, type InvocationContext, type Timer } from "@azure/functions";
+import * as df from "durable-functions";
+import {
+  type APIChannel,
+  ChannelType,
+  GuildScheduledEventEntityType,
+  GuildScheduledEventPrivacyLevel,
+  Routes,
+} from "discord-api-types/v10";
+import { Config } from "../util/config.js";
+import type { GuildQuizConfig, QuizSchedule } from "../quizConfig.interfaces.js";
+import { dueStart, EventDurationMs, startNeedingEvent } from "../handlers/quizSchedules.js";
+
+/**
+ * Works out where a Discord event happens. A voice or stage channel hosts the event itself, so members join the
+ * call and play in its chat; a text channel is named as an external location.
+ *
+ * @param channelId - The quiz channel.
+ * @returns The event's entity fields.
+ */
+export async function eventLocation(channelId: string): Promise<Record<string, unknown>> {
+  const channel = (await Config.rest.get(Routes.channel(channelId))) as APIChannel;
+  if (channel.type === ChannelType.GuildVoice) {
+    return { entity_type: GuildScheduledEventEntityType.Voice, channel_id: channelId };
+  }
+  if (channel.type === ChannelType.GuildStageVoice) {
+    return { entity_type: GuildScheduledEventEntityType.StageInstance, channel_id: channelId };
+  }
+  return {
+    entity_type: GuildScheduledEventEntityType.External,
+    entity_metadata: { location: channel.name ? `#${channel.name}` : "In the quiz channel" },
+  };
+}
+
+/**
+ * Starts a scheduled quiz, and creates its Discord event, for one guild's schedules.
+ *
+ * @param config - The guild's guild-wide config.
+ * @param now - The current time.
+ * @param context - The invocation context, for logging.
+ * @returns The schedules with their bookkeeping updated, or undefined if nothing changed.
+ */
+export async function runGuildSchedules(
+  config: GuildQuizConfig,
+  now: number,
+  context: InvocationContext,
+): Promise<QuizSchedule[] | undefined> {
+  let changed = false;
+  const schedules: QuizSchedule[] = [];
+
+  for (const schedule of config.schedules ?? []) {
+    const updated = { ...schedule };
+
+    const start = dueStart(schedule, now);
+    if (start !== undefined) {
+      updated.lastRunUtc = new Date(now).toISOString();
+      changed = true;
+      try {
+        const manager = await Config.quizManagerFactory.getQuizManager(config.guildId);
+        await manager.startQuiz({
+          guildId: config.guildId,
+          channelId: schedule.channelId,
+          bankName: schedule.bankName,
+          randomCount: schedule.questionCount,
+          shuffle: true,
+          locale: config.locale,
+        });
+        context.log(`Started scheduled quiz ${schedule.scheduleId} in guild ${config.guildId}`);
+      } catch (error) {
+        context.error(`Scheduled quiz ${schedule.scheduleId} could not start: ${String(error)}`);
+      }
+    }
+
+    const eventStart = startNeedingEvent(updated, now);
+    if (eventStart !== undefined) {
+      updated.eventCreatedForUtc = new Date(eventStart).toISOString();
+      changed = true;
+      try {
+        const daily = schedule.questionCount === 1;
+        await Config.rest.post(Routes.guildScheduledEvents(config.guildId), {
+          body: {
+            name: daily ? `Question of the day: ${schedule.bankName}` : `Quiz: ${schedule.bankName}`,
+            description: "Answer with the buttons in the channel's chat. Top three get the glory!",
+            privacy_level: GuildScheduledEventPrivacyLevel.GuildOnly,
+            scheduled_start_time: new Date(eventStart).toISOString(),
+            scheduled_end_time: new Date(eventStart + EventDurationMs).toISOString(),
+            ...(await eventLocation(schedule.channelId)),
+          },
+        });
+      } catch (error) {
+        // The bot needs the Create Events permission; the quiz still runs without the event.
+        context.warn(`Could not create a Discord event for ${schedule.scheduleId}: ${String(error)}`);
+      }
+    }
+
+    schedules.push(updated);
+  }
+
+  return changed ? schedules : undefined;
+}
+
+/**
+ * Timer trigger that runs every five minutes: starts due scheduled quizzes and creates upcoming Discord events.
+ *
+ * @param _timer - The timer information.
+ * @param context - The invocation context.
+ * @returns A promise that resolves when every guild is checked.
+ */
+export async function quizSchedulerTimer(_timer: Timer, context: InvocationContext): Promise<void> {
+  await Config.initialize(df.getClient(context));
+  const now = Date.now();
+
+  for (const config of await Config.guildQuizConfigStorage.listGuildConfigs()) {
+    if (!config.schedules || config.schedules.length === 0) continue;
+    const schedules = await runGuildSchedules(config, now, context);
+    if (schedules) {
+      // Read again so a quiz that just finished and handed on the winner role is not overwritten.
+      const latest = (await Config.guildQuizConfigStorage.getConfig(config.guildId, config.scope)) ?? config;
+      await Config.guildQuizConfigStorage.upsertConfig({ ...latest, schedules });
+    }
+  }
+}
+
+app.timer("quizScheduler", {
+  schedule: "0 */5 * * * *",
+  extraInputs: [df.input.durableClient()],
+  handler: quizSchedulerTimer,
+});

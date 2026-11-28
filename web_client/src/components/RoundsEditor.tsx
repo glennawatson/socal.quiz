@@ -57,6 +57,7 @@ export function RoundsEditor({ questions, rounds, onChange }: RoundsEditorProps)
       Array.from({ length: count }, (_, index) => ({
         name: rounds[index]?.name ?? `Round ${index + 1}`,
         questionTimeMs: rounds[index]?.questionTimeMs,
+        pointsMultiplier: rounds[index]?.pointsMultiplier,
         questionIds: questions.slice(index * size, (index + 1) * size).map((q) => q.questionId),
       })),
     );
@@ -223,6 +224,27 @@ export function RoundsEditor({ questions, rounds, onChange }: RoundsEditorProps)
                   />
                   <span className="text-muted-foreground">sec</span>
                 </label>
+                <div className="flex items-center gap-1 rounded-xl bg-card p-1 text-sm" role="radiogroup" aria-label={`Points in round ${index + 1}`}>
+                  <span className="px-2 text-muted-foreground">Points</span>
+                  {[1, 2, 3].map((multiplier) => {
+                    const selected = (round.pointsMultiplier ?? 1) === multiplier;
+                    return (
+                      <button
+                        key={multiplier}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => update(index, { pointsMultiplier: multiplier === 1 ? undefined : multiplier })}
+                        className={cn(
+                          "flex-1 rounded-lg py-1 font-display font-bold transition",
+                          selected ? "bg-primary text-primary-foreground" : "hover:bg-accent",
+                        )}
+                      >
+                        ×{multiplier}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               <div className="flex min-h-40 flex-1 flex-col gap-2 px-4 pb-4">
                 {round.questionIds.map((id) => chip(id, index))}

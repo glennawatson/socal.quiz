@@ -1,27 +1,32 @@
 import { REST } from "@discordjs/rest";
 import type { IQuestionStorage } from "../util/IQuestionStorage.interfaces.js";
-import { DurableClient } from "durable-functions";
+import { DurableClient, OrchestrationRuntimeStatus } from "durable-functions";
 import type { QuizState } from "./quizState.interfaces.js";
 import { QuizManagerBase } from "./quizManagerBase.js";
-import type { APIInteractionResponse } from "discord-api-types/v10";
-import { createEphemeralResponse } from "../util/interactionHelpers.js";
 import type { AnswerEvent } from "./answerEvent.interfaces.js";
 import type { GuildQuizConfigStorage } from "../util/guildQuizConfigStorage.js";
 import { QuizEvent } from "./quizEvents.js";
+import type { LiveStatus } from "./quizProgress.js";
 
 /**
  * Generates an instance ID based on guild and channel IDs.
  *
  * @param guildId - The ID of the guild.
  * @param channelId - The ID of the channel.
- * @returns - The generated instance ID.
+ * @returns The generated instance ID, or null if either ID is missing.
  */
-function generateInstanceId(guildId: string, channelId: string): string | null {
+export function generateInstanceId(guildId: string, channelId: string): string | null {
   if (!channelId || !guildId) {
     return null;
   }
   return `${guildId}-${channelId}`;
 }
+
+/** Orchestration states in which the quiz can still receive events. */
+const LiveStatuses: ReadonlySet<string> = new Set([
+  OrchestrationRuntimeStatus.Running,
+  OrchestrationRuntimeStatus.Pending,
+]);
 
 /**
  * Manages quiz functionality using Azure Durable Functions.
@@ -53,37 +58,52 @@ export class DurableQuizManager extends QuizManagerBase {
   }
 
   /**
-   * Submits a user's answer to the running quiz orchestration by raising an "answerQuestion" event.
+   * Passes a player's answer or hint request to the running quiz.
    *
    * @param guildId - The ID of the guild.
    * @param channelId - The ID of the channel.
-   * @param userId - The ID of the user answering.
-   * @param selectedAnswerId - The ID of the selected answer.
-   * @returns A deferred channel message response, or an ephemeral error if no quiz is active.
+   * @param event - What the player did.
+   * @returns Whether the event reached a quiz.
    */
-  public async answerInteraction(
-    guildId: string,
-    channelId: string,
-    userId: string,
-    selectedAnswerId: string,
-  ): Promise<APIInteractionResponse> {
+  public async raiseAnswer(guildId: string, channelId: string, event: AnswerEvent): Promise<boolean> {
     const instanceId = generateInstanceId(guildId, channelId);
     if (!instanceId) {
-      // Optionally log the issue, but return an empty response
-      console.error("No active quiz found.");
-      return createEphemeralResponse(`No active quiz could be found`);
+      return false;
     }
 
     try {
-      const answerEventData: AnswerEvent = { userId, selectedAnswerId };
-      await this.durableClient.raiseEvent(instanceId, QuizEvent.Answer, answerEventData, {});
+      await this.durableClient.raiseEvent(instanceId, QuizEvent.Answer, event, {});
+      return true;
     } catch (error) {
       console.error(`Error submitting answer: ${String(error)}`);
-      return createEphemeralResponse("There was an error submitting your answer.");
+      return false;
+    }
+  }
+
+  /**
+   * Reads the live status the orchestrator publishes as its custom status.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @returns The status, or undefined if no quiz is running there.
+   */
+  public async getLiveStatus(guildId: string, channelId: string): Promise<LiveStatus | undefined> {
+    const instanceId = generateInstanceId(guildId, channelId);
+    if (!instanceId) {
+      return undefined;
     }
 
-    // Only the player sees this, so nobody else can tell what they picked. Only the first answer counts.
-    return createEphemeralResponse("Your answer is locked in. Your first answer to each question is the one that counts.");
+    try {
+      const status = await this.durableClient.getStatus(instanceId, { showInput: false });
+      if (!LiveStatuses.has(status.runtimeStatus)) {
+        return undefined;
+      }
+      const custom: unknown = status.customStatus;
+      return custom && typeof custom === "object" ? (custom as LiveStatus) : undefined;
+    } catch {
+      // No instance has run in this channel yet.
+      return undefined;
+    }
   }
 
   /**
@@ -106,10 +126,7 @@ export class DurableQuizManager extends QuizManagerBase {
       await this.durableClient.raiseEvent(instanceId, QuizEvent.Cancel, {});
     } catch (error) {
       await this.durableClient.terminate(instanceId, "Quiz stopped");
-      // Log the error or handle it as necessary
-      console.error(
-        `Failed to send cancelQuiz event to instance ${instanceId}: ${String(error)}`,
-      );
+      console.error(`Failed to send cancelQuiz event to instance ${instanceId}: ${String(error)}`);
     }
   }
 
@@ -155,20 +172,55 @@ export class DurableQuizManager extends QuizManagerBase {
   }
 
   /**
+   * Raises the "extendTime" event, which gives the open question more time.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @param seconds - How many seconds to add.
+   * @returns A promise that resolves when the event is raised.
+   */
+  public async extendTime(guildId: string, channelId: string, seconds: number): Promise<void> {
+    await this.raise(guildId, channelId, QuizEvent.Extend, { seconds });
+  }
+
+  /**
+   * Raises the "pauseQuiz" event, which stops the open question's clock.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @returns A promise that resolves when the event is raised.
+   */
+  public async pauseQuiz(guildId: string, channelId: string): Promise<void> {
+    await this.raise(guildId, channelId, QuizEvent.Pause);
+  }
+
+  /**
+   * Raises the "resumeQuiz" event, which restarts a paused question's clock.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @returns A promise that resolves when the event is raised.
+   */
+  public async resumeQuiz(guildId: string, channelId: string): Promise<void> {
+    await this.raise(guildId, channelId, QuizEvent.Resume);
+  }
+
+  /**
    * Raises an event on the channel's quiz orchestration.
    *
    * @param guildId - The ID of the guild.
    * @param channelId - The ID of the channel.
    * @param eventName - The event to raise.
+   * @param payload - The event data.
    * @returns A promise that resolves when the event is raised.
    */
-  private async raise(guildId: string, channelId: string, eventName: QuizEvent): Promise<void> {
+  private async raise(guildId: string, channelId: string, eventName: QuizEvent, payload: object = {}): Promise<void> {
     const instanceId = generateInstanceId(guildId, channelId);
     if (!instanceId) {
       console.error("could not find a valid guild or channel id");
       return;
     }
 
-    await this.durableClient.raiseEvent(instanceId, eventName, {}, {});
+    await this.durableClient.raiseEvent(instanceId, eventName, payload, {});
   }
 }

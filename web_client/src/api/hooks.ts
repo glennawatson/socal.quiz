@@ -10,7 +10,106 @@ import {
 } from "./questionService";
 import type { Guild } from "./questionService";
 import { getGuildConfig, getGuildRoles, upsertGuildConfig } from "./configService";
-import type { GuildRolesResponse } from "@shared/index";
+import type {
+  ChannelView,
+  GameHistoryResponse,
+  GuildRolesResponse,
+  LeaderboardResponse,
+  LiveControlRequest,
+  LiveQuizView,
+  StartQuizRequest,
+} from "@shared/index";
+import {
+  controlLiveQuiz,
+  getGameHistory,
+  getGuildChannels,
+  getLeaderboard,
+  getLiveQuiz,
+  startLiveQuiz,
+} from "./liveService";
+
+/** How often the control panel refreshes while a quiz runs. */
+const LiveRefreshMs = 2000;
+
+/**
+ * Fetches the guild's text channels.
+ *
+ * @param guildId - The guild.
+ * @returns The channels.
+ */
+export function useGuildChannels(guildId: string): UseQueryResult<ChannelView[]> {
+  return useQuery({ queryKey: ["guildChannels", guildId], queryFn: () => getGuildChannels(guildId), enabled: !!guildId });
+}
+
+/**
+ * Watches the quiz in a channel, refreshing every two seconds while the page is open.
+ *
+ * @param guildId - The guild.
+ * @param channelId - The channel, or empty for none.
+ * @returns The live quiz, or null when none is running.
+ */
+export function useLiveQuiz(guildId: string, channelId: string): UseQueryResult<LiveQuizView | null> {
+  return useQuery({
+    queryKey: ["liveQuiz", guildId, channelId],
+    queryFn: () => getLiveQuiz(guildId, channelId),
+    enabled: !!guildId && !!channelId,
+    refetchInterval: LiveRefreshMs,
+    staleTime: 0,
+  });
+}
+
+/**
+ * Sends controls to a running quiz, refreshing its status after each.
+ *
+ * @param guildId - The guild.
+ * @returns The mutation.
+ */
+export function useControlLiveQuiz(guildId: string): UseMutationResult<void, Error, LiveControlRequest> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: LiveControlRequest) => controlLiveQuiz(guildId, request),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["liveQuiz", guildId] }),
+  });
+}
+
+/**
+ * Starts a quiz from the web.
+ *
+ * @param guildId - The guild.
+ * @returns The mutation, which resolves to the bot's message.
+ */
+export function useStartLiveQuiz(guildId: string): UseMutationResult<string, Error, StartQuizRequest> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: StartQuizRequest) => startLiveQuiz(guildId, request),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["liveQuiz", guildId] }),
+  });
+}
+
+/**
+ * Fetches the guild's recent games.
+ *
+ * @param guildId - The guild.
+ * @returns The games, newest first.
+ */
+export function useGameHistory(guildId: string): UseQueryResult<GameHistoryResponse> {
+  return useQuery({ queryKey: ["gameHistory", guildId], queryFn: () => getGameHistory(guildId), enabled: !!guildId });
+}
+
+/**
+ * Fetches a leaderboard.
+ *
+ * @param guildId - The guild.
+ * @param period - "all", "month" or "week".
+ * @returns The top players.
+ */
+export function useLeaderboard(guildId: string, period: string): UseQueryResult<LeaderboardResponse> {
+  return useQuery({
+    queryKey: ["leaderboard", guildId, period],
+    queryFn: () => getLeaderboard(guildId, period),
+    enabled: !!guildId,
+  });
+}
 
 /**
  * Fetches the guild's Discord roles for the quizmaster role picker.

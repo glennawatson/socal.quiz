@@ -5,9 +5,14 @@ import { StopQuizCommand } from "./stopQuizCommand.js";
 import { StartQuizCommand } from "./startQuizCommand.js";
 import { DeleteQuestionBankCommand } from "./deleteQuestionBankCommand.js";
 import type {
+  IComponentHandlerCommand,
   IDiscordCommand,
   IModalHandlerCommand,
 } from "./discordCommand.interfaces.js";
+import { ExtendTimeCommand, PauseQuizCommand, ResumeQuizCommand } from "./quizControlCommands.js";
+import { LeaderboardCommand, StatsCommand } from "./leaderboardCommands.js";
+import { PracticeCommand } from "./practiceCommand.js";
+import type { PlayerStatsStorage } from "../../util/playerStatsStorage.js";
 import {
   type APIInteraction,
   type APIInteractionResponse,
@@ -37,6 +42,7 @@ export class CommandManager {
   private readonly rest: REST;
   private readonly quizMasterAccess: QuizMasterAccess;
   private readonly configStorage: GuildQuizConfigStorage;
+  private readonly playerStats: PlayerStatsStorage | undefined;
 
   /**
    * @param quizStateManager - The factory manager for quiz instances.
@@ -45,6 +51,7 @@ export class CommandManager {
    * @param rest - The Discord REST client.
    * @param quizMasterAccess - Decides who counts as a quizmaster.
    * @param configStorage - The guild quiz config, where the quizmaster role is saved.
+   * @param playerStats - Player stats, for /leaderboard and /stats.
    */
   constructor(
     quizStateManager: QuizManagerFactoryManager,
@@ -53,7 +60,9 @@ export class CommandManager {
     rest: REST,
     quizMasterAccess: QuizMasterAccess,
     configStorage: GuildQuizConfigStorage,
+    playerStats?: PlayerStatsStorage,
   ) {
+    this.playerStats = playerStats;
     this.quizStateManager = quizStateManager;
     this.questionStorage = questionStorage;
     this.clientId = clientId;
@@ -73,6 +82,9 @@ export class CommandManager {
     "stop_quiz",
     "next_question",
     "skip_round",
+    "extend_time",
+    "pause_quiz",
+    "resume_quiz",
   ]);
 
   /** Commands only members with Manage Server may use. */
@@ -160,6 +172,12 @@ export class CommandManager {
       }
 
       return await command.execute(interaction);
+    } else if (interaction.type === InteractionType.MessageComponent) {
+      const command = this.findModalCommand(interaction.data.custom_id);
+      if (command && "handleComponent" in command) {
+        return await (command as IComponentHandlerCommand).handleComponent(interaction);
+      }
+      return createEphemeralResponse("This button is no longer active.");
     } else if (interaction.type === InteractionType.ApplicationCommandAutocomplete) {
       const commandName = interaction.data.name;
       const command = this.commands.get(commandName);
@@ -221,6 +239,14 @@ export class CommandManager {
     );
     this.registerCommand(new DeleteQuestionBankCommand(this.questionStorage));
     this.registerCommand(new EditQuestionCommand(this.questionStorage));
+    this.registerCommand(new ExtendTimeCommand(this.quizStateManager));
+    this.registerCommand(new PauseQuizCommand(this.quizStateManager));
+    this.registerCommand(new ResumeQuizCommand(this.quizStateManager));
+    this.registerCommand(new PracticeCommand(this.questionStorage));
+    if (this.playerStats) {
+      this.registerCommand(new LeaderboardCommand(this.playerStats));
+      this.registerCommand(new StatsCommand(this.playerStats));
+    }
     await this.registerCommandsForGuild(guildId);
   }
 

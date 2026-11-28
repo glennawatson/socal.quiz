@@ -4,7 +4,7 @@
 
 # SoCal Quiz Bot
 
-A Discord quiz bot for timed multiple-choice quiz games. A game is played in rounds: each round has its own time per question, players answer with buttons, and at the end of every round the bot posts the round's scores and the running game totals. When the game ends it congratulates the winner and shows the top three. Quizmasters run games from Discord and edit questions, with pictures, in a companion web editor.
+A Discord quiz bot. Games are played right in a Discord channel, or in the text chat of a voice channel so players can talk while they answer. Questions, answer buttons, countdowns, reveals and scores are all posted in Discord. A game runs in rounds: at the end of each round the bot posts the round's scores and the running game totals, and when the game ends it congratulates the winner and shows the top three. Quizmasters run games with slash commands. A companion website lets them edit questions, with pictures, steer a running game, and see past results.
 
 The bot talks to Discord only over HTTPS. Discord sends interactions to an Azure Functions endpoint, and the bot replies and posts messages through Discord's REST API, so no gateway WebSocket connection is needed.
 
@@ -13,31 +13,65 @@ The bot talks to Discord only over HTTPS. Discord sends interactions to an Azure
 | Component | Technology |
 |---|---|
 | Backend | TypeScript 7, Azure Functions v4 (Node.js programming model v4) |
-| Quiz orchestration | Azure Durable Functions: one orchestration per channel drives rounds, question timers and quizmaster controls |
-| Data storage | Azure Table Storage (question banks, guild data, quiz settings and rounds) |
+| Quiz orchestration | Azure Durable Functions: one orchestration per channel drives rounds, question timers, live answer counts and quizmaster controls |
+| Data storage | Azure Table Storage (question banks, guild data, quiz settings, player stats, game history) |
 | Image storage | Azure Blob Storage (question/explanation images, pre-signed URLs) |
-| Discord integration | HTTP interactions, `@discordjs/rest`, `@discordjs/builders`, `discord-api-types`, `discord-verify`; Components V2 results and Label/File Upload modals |
+| Discord integration | HTTP interactions, `@discordjs/rest`, `@discordjs/builders`, `discord-api-types`, `discord-verify`; Components V2 results, Label/File Upload modals, Scheduled Events |
 | Auth | Discord OAuth2 (PKCE flow); the server owner, Manage Server, and the quizmaster Discord role can edit |
-| Web client | React 19, Vite, shadcn/ui, Tailwind CSS 4, TanStack Query + Table, React Hook Form + Zod |
-| Hosting | Azure Static Web Apps (web client), Azure Functions (API) |
-| Infrastructure | Bicep (`main.bicep`) |
+| Web client | React 19, Vite, shadcn/ui, Tailwind CSS 4, TanStack Query |
 | Image processing | sharp |
 | Testing | Vitest 5 |
 | Linting | oxlint (type-aware through tsgolint) + Prettier |
 
 ## How a game works
 
-1. A quizmaster runs `/start_quiz` with a question bank. The bank's rounds are played in order; a bank without rounds is played as one round.
-2. Each round is announced, then each question is posted with answer buttons. A player's first answer counts, and a correct answer scores one point. Only the player sees which answer they picked.
-3. When a question's time runs out, the answer and explanation are revealed.
-4. At the end of each round the bot posts that round's scores and the game totals.
-5. After the last round the bot congratulates the winner and lists the top three (🥇🥈🥉) and the final standings.
+1. A quizmaster runs `/start_quiz` in a text channel or a voice channel's chat, or starts it from the website's control room. The bank's rounds play in order; a bank without rounds plays as one round.
+2. Each round is announced, then each question is posted with its answers on the buttons and a live countdown. The post shows how many have answered as answers come in.
+3. A player's first answer counts. Only the player sees their confirmation.
+4. When time runs out the question closes: the buttons are disabled and show how many picked each answer, with the right one in green. The bot reveals the answer and explanation, and edits each player's confirmation to say privately whether they were right and what they scored.
+5. At the end of each round the bot posts that round's scores, the game totals and, with teams, the team standings.
+6. After the last round the bot congratulates the winner, lists the top three (🥇🥈🥉) and the final standings, announces new achievements, and passes on the champion role.
 
-In **automatic** mode the game runs through the selected questions on its own timers. In **manual** mode it waits for the quizmaster's `/next_question` between questions and rounds.
+In **automatic** mode the game runs on its own timers. In **manual** mode it waits for the quizmaster's `/next_question` between questions and rounds.
+
+### Question types
+
+| Type | How players answer |
+|---|---|
+| Multiple choice | Pick one of up to six buttons |
+| True or false | Two buttons |
+| Type the answer | Press **Answer** and type it. Capitals, accents and small typos are forgiven |
+| Closest number | Type a number. Answers within the tolerance count; if nobody is that close, the nearest guess wins |
+| Put in order | The items are shown shuffled; type their letters in the right order |
+
+Any question can have a hint. Players press **Hint** to see it privately, at the cost of half the points. A multiple-choice question with four or more answers and no written hint offers a 50:50 instead.
+
+### Scoring
+
+A right answer is worth 100 points, times the question's points (×1 to ×3) and the round's multiplier, such as a double-points final round. These options can be turned on per server or per bank:
+
+- **Speed bonus**: faster right answers score more, down to half points at the buzzer.
+- **Streak bonus**: +10 for each answer in a row, up to +50.
+- **Wagers**: 🔥 buttons win half as many points again, or lose half if wrong.
+- **Sudden-death tie-breaker**: a tie for first plays one spare question between the tied players, and the fastest right answer wins.
+
+### Formats
+
+- **Classic**: everyone plays every question and the highest score wins.
+- **Last one standing**: a wrong or missed answer knocks a player out; the game ends when one is left.
+- **Teams**: pick Discord roles as teams. Each player counts for their first team role, and a team scores its members' average.
+
+### Leaderboards, achievements and schedules
+
+Every game adds to each player's weekly, monthly and all-time totals, shown with `/leaderboard` and `/stats`. Players earn achievements such as First victory, Hat trick, On fire (5 in a row) and Perfect round. A champion role can be given to each game's winner.
+
+Quizzes can start by themselves on chosen days and times. Set the number of questions to 1 for a daily question. The bot can create a Discord Scheduled Event for each one, so members get a reminder. For a voice channel the event points at the call.
+
+The bot's messages to players are in English, Spanish, French or German, following the server's language or a language set in the settings.
 
 ## Quizmasters
 
-Quizmasters are members of a Discord role chosen with `/set_quizmaster_role` or on the web editor's settings page. When the bot first joins a server it uses an existing "Quiz Master" (or older "QuizAdmin") role, or creates a "Quiz Master" role. The server owner and anyone with Manage Server are always quizmasters. Only server managers can change which role it is.
+Quizmasters are members of a Discord role chosen with `/set_quizmaster_role` or on the website's settings page. When the bot first joins a server it uses an existing "Quiz Master" (or older "QuizAdmin") role, or creates a "Quiz Master" role. The server owner and anyone with Manage Server are always quizmasters. Only server managers can change which role it is.
 
 ## Discord Slash Commands
 
@@ -45,19 +79,30 @@ Commands with a bank name option support autocomplete.
 
 | Command | Who | Description |
 |---|---|---|
-| `/start_quiz` | Quizmaster | Start a game from a bank. Options: `mode` (automatic or manual), `questions` (play only these question numbers as one round, such as `1,3,5-7`), `round` (play one round of the bank) |
+| `/start_quiz` | Quizmaster | Start a game from a bank. Options: `mode` (automatic or manual), `questions` (play only these question numbers, such as `1,3,5-7`), `round` (play one round), `count` (play this many random questions), `tag` (only questions with this tag), `shuffle` |
 | `/next_question` | Quizmaster | Close the current question early, or move on to the next question or round |
 | `/skip_round` | Quizmaster | End the current round now and show its scores |
+| `/extend_time` | Quizmaster | Give the open question more seconds |
+| `/pause_quiz`, `/resume_quiz` | Quizmaster | Stop and restart the question's clock |
 | `/stop_quiz` | Quizmaster | Stop the game |
 | `/add_question_to_bank` | Quizmaster | Add a question, with an optional picture uploaded straight from Discord. A new bank name starts a new bank |
 | `/edit_question` | Quizmaster | Edit a question, chosen by its number in the bank |
 | `/delete_question_from_bank` | Quizmaster | Delete a question from a bank |
 | `/delete_question_bank` | Quizmaster | Delete a whole bank |
 | `/set_quizmaster_role` | Manage Server | Choose the Discord role whose members are quizmasters |
+| `/leaderboard` | Anyone | The server's top players this week, this month or all time |
+| `/stats` | Anyone | A player's totals and achievements, shown privately |
+| `/practice` | Anyone | Five private practice questions from a bank, outside any game |
 
-## Web editor
+## Website
 
-Quizmasters sign in with Discord to create and edit question banks, add question, answer and explanation images, and set up each bank's rounds: a name, the seconds per question, and which questions it plays. The settings page sets the server's defaults and, for server managers, the quizmaster role.
+Quizmasters sign in with Discord. The website is for running the game behind the scenes; players only ever use Discord.
+
+- **Question banks**: write questions of every type, add question, answer and explanation pictures, hints, tags and points, and see a preview of the Discord post. Plan rounds with their own time and points multiplier.
+- **Import and export**: paste a plain-text list, load or save a CSV spreadsheet or JSON file, or pull questions from Open Trivia DB.
+- **Control room**: start a quiz in a text or voice channel, watch the open question, countdown, answer count and leaderboard, and pause, add time, move on, skip the round or stop.
+- **Results**: past games with their winners, the questions players found hardest, and the leaderboards.
+- **Settings**: quizmaster role, pace, language, format, scoring options, teams, champion role, schedules and messages between questions.
 
 ## Prerequisites
 
@@ -149,10 +194,6 @@ main.bicep             Azure infrastructure as code
 - **GitHub Actions** lints, tests and builds the backend and web client on every pull request and push to `main`
 - **CodeQL** scans for security vulnerabilities
 - **Codecov** tracks test coverage
-
-## Deployment
-
-Infrastructure is defined in `main.bicep`, for an Azure Functions backend and an Azure Static Web Apps frontend.
 
 ## License
 

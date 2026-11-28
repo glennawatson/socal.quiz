@@ -3,14 +3,19 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import {
   ArrowLeftIcon,
-  ClipboardPasteIcon,
+  BracesIcon,
+  DownloadCloudIcon,
   EyeIcon,
   KeyboardIcon,
   LayersIcon,
   ListChecksIcon,
   PlusIcon,
   SaveIcon,
+  SheetIcon,
+  UploadIcon,
 } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { downloadText, questionsToCsv, questionsToJson } from "@/lib/transfer";
 import type { GuildQuizConfig, QuizRoundConfig } from "@shared/index";
 import {
   useDeleteQuestionBank,
@@ -27,6 +32,7 @@ import { DiscordPreview } from "@/components/DiscordPreview";
 import { RoundsEditor } from "@/components/RoundsEditor";
 import { QuickImportDialog } from "@/components/QuickImportDialog";
 import {
+  bankTags,
   type DraftQuestion,
   duplicateQuestion,
   moveItem,
@@ -102,6 +108,8 @@ export function EditQuestionBankPage() {
     return map;
   }, [rounds]);
   const problemCount = questions.filter((q) => questionIssues(q).length > 0).length;
+  const knownTags = useMemo(() => bankTags(questions).map((t) => t.tag), [questions]);
+  const fileStem = (name.trim() || "questions").replace(/[^\w-]+/g, "-").toLowerCase();
   const lastTime = questions.at(-1)?.questionShowTimeMs ?? 20000;
 
   const updateQuestion = useCallback((updated: DraftQuestion) => {
@@ -304,9 +312,27 @@ export function EditQuestionBankPage() {
           </div>
 
           <Button variant="tonal" onClick={() => setImporting(true)}>
-            <ClipboardPasteIcon />
-            Paste questions
+            <DownloadCloudIcon />
+            Import
           </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="ghost" disabled={questions.length === 0} />}>
+              <UploadIcon />
+              Export
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => downloadText(`${fileStem}.csv`, questionsToCsv(questions), "text/csv")}>
+                <SheetIcon />
+                Spreadsheet (.csv)
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => downloadText(`${fileStem}.json`, questionsToJson(name.trim(), questions), "application/json")}
+              >
+                <BracesIcon />
+                JSON
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button onClick={() => void save()} disabled={saving || (!dirty && !isNew)} title="Save (Ctrl+S)">
             <SaveIcon />
             {saving ? "Saving…" : "Save"}
@@ -328,13 +354,13 @@ export function EditQuestionBankPage() {
                   Write a question
                 </Button>
                 <Button size="lg" variant="tonal" onClick={() => setImporting(true)}>
-                  <ClipboardPasteIcon />
-                  Paste a list
+                  <DownloadCloudIcon />
+                  Import questions
                 </Button>
               </div>
             }
           >
-            Write questions one at a time, or paste a whole list and mark the right answers with *.
+            Write questions one at a time, paste a list, load a spreadsheet, or pull ready-made trivia from Open Trivia DB.
           </EmptyState>
         ) : (
           <div
@@ -360,6 +386,7 @@ export function EditQuestionBankPage() {
                   key={selected.questionId}
                   question={selected}
                   number={selectedNumber}
+                  knownTags={knownTags}
                   onChange={updateQuestion}
                   onDuplicate={() => duplicate(selected)}
                   onDelete={() => remove(selected)}

@@ -1,11 +1,28 @@
 import { NavLink, Outlet, useParams } from "react-router";
-import { LogOutIcon, MoonIcon, SparklesIcon, SunIcon } from "lucide-react";
+import {
+  LibraryIcon,
+  LogOutIcon,
+  MoonIcon,
+  RadioIcon,
+  SettingsIcon,
+  SparklesIcon,
+  SunIcon,
+  TrophyIcon,
+} from "lucide-react";
 import { Toaster } from "sonner";
 import { useAuth } from "@/auth/AuthProvider";
 import { useGuilds } from "@/api/hooks";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { GuildAvatar } from "@/components/GuildAvatar";
+
+/** The pages for one server. */
+const ServerSections = [
+  { path: "banks", label: "Question banks", icon: LibraryIcon },
+  { path: "live", label: "Control room", icon: RadioIcon },
+  { path: "history", label: "Results", icon: TrophyIcon },
+  { path: "settings", label: "Settings", icon: SettingsIcon },
+] as const;
 
 /** The logo: a small spotlight tile. */
 export function Logo({ className }: { className?: string }) {
@@ -53,17 +70,37 @@ export function Layout() {
             Your servers
           </div>
           {guilds?.map((guild) => (
-            <NavLink
-              key={guild.id}
-              to={`/guilds/${guild.id}/banks`}
-              className={cn(
-                "flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition hover:bg-sidebar-accent",
-                guild.id === guildId && "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
+            <div key={guild.id}>
+              <NavLink
+                to={`/guilds/${guild.id}/banks`}
+                className={cn(
+                  "flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition hover:bg-sidebar-accent",
+                  guild.id === guildId && "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
+                )}
+              >
+                <GuildAvatar guild={guild} size="sm" />
+                <span className="truncate">{guild.name}</span>
+              </NavLink>
+              {guild.id === guildId && (
+                <div className="ml-6 mt-1 grid gap-0.5 border-l pl-3">
+                  {ServerSections.map((section) => (
+                    <NavLink
+                      key={section.path}
+                      to={`/guilds/${guild.id}/${section.path}`}
+                      className={({ isActive }) =>
+                        cn(
+                          "flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-muted-foreground transition hover:bg-sidebar-accent hover:text-foreground",
+                          isActive && "bg-sidebar-accent font-medium text-foreground",
+                        )
+                      }
+                    >
+                      <section.icon className="size-4" />
+                      {section.label}
+                    </NavLink>
+                  ))}
+                </div>
               )}
-            >
-              <GuildAvatar guild={guild} size="sm" />
-              <span className="truncate">{guild.name}</span>
-            </NavLink>
+            </div>
           ))}
           {guilds?.length === 0 && (
             <p className="px-2 text-sm text-muted-foreground">No servers with the quiz bot yet.</p>
