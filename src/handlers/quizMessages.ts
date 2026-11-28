@@ -14,7 +14,8 @@ import {
 import { type Question, QuestionType } from "../question.interfaces.ts";
 import { QuizFormat } from "../quizConfig.interfaces.ts";
 import { displayedAnswers, type QuizRound, type QuizState, type RecordedAnswer, type Scoreboard } from "./quizState.interfaces.ts";
-import { rankScores, topThree } from "./scoreboard.ts";
+import { rankScores, type RankedScore } from "./scoreboard.ts";
+import { finalStandings } from "./quizProgress.ts";
 import { parseOrderGuess } from "./scoring.ts";
 import { joinNames, points, t } from "./i18n.ts";
 
@@ -154,7 +155,17 @@ function divider(): APIComponentInContainer {
  * @returns The leaderboard lines, or a note that nobody scored.
  */
 export function formatLeaderboard(locale: string, scores: Scoreboard): string {
-  const ranked = rankScores(scores);
+  return formatStandings(locale, rankScores(scores));
+}
+
+/**
+ * Formats ranked standings as one line per player.
+ *
+ * @param locale - The language.
+ * @param ranked - The standings, best first.
+ * @returns The leaderboard lines, or a note that nobody scored.
+ */
+export function formatStandings(locale: string, ranked: readonly RankedScore[]): string {
   if (ranked.length === 0) {
     return t(locale, "nobodyAnswered");
   }
@@ -262,7 +273,9 @@ export function buildRoundResultsMessage(quiz: QuizState): RESTPostAPIChannelMes
  */
 export function buildFinalResultsMessage(quiz: QuizState): RESTPostAPIChannelMessageJSONBody {
   const { locale, totalScores } = quiz;
-  const podium = topThree(totalScores);
+  // In the knockout formats the last one standing wins, so the standings are not just the points.
+  const standings = finalStandings(quiz);
+  const podium = standings.filter((entry) => entry.rank <= 3 && entry.score > 0);
   if (podium.length === 0) {
     return containerMessage(Colour.Winner, [text(`## ${t(locale, "quizOver")}`), text(t(locale, "nobodyScored"))]);
   }
@@ -275,14 +288,16 @@ export function buildFinalResultsMessage(quiz: QuizState): RESTPostAPIChannelMes
   const components = [
     text(`## ${t(locale, "congratulations")}`),
     text(t(locale, winners.length === 1 ? "winnerOne" : "winnerMany", { names: joinNames(locale, winners) })),
-    divider(),
-    text(`### ${t(locale, "topThree")}\n${podiumLines.join("\n")}`),
   ];
+  if (quiz.tieUnbroken) {
+    components.push(text(t(locale, quiz.tieUnbroken === "noQuestion" ? "tieNoQuestion" : "tieNobodyRight")));
+  }
+  components.push(divider(), text(`### ${t(locale, "topThree")}\n${podiumLines.join("\n")}`));
   const teams = teamScores(quiz, totalScores);
   if (Object.keys(teams).length > 0) {
     components.push(divider(), text(`### ${t(locale, "teamTotals")}\n${formatTeamStandings(locale, teams)}`));
   }
-  components.push(divider(), text(`### ${t(locale, "finalStandings")}\n${formatLeaderboard(locale, totalScores)}`));
+  components.push(divider(), text(`### ${t(locale, "finalStandings")}\n${formatStandings(locale, standings)}`));
   return containerMessage(Colour.Winner, components, podium.map((entry) => entry.userId));
 }
 

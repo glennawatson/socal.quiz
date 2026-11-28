@@ -113,6 +113,10 @@ export interface QuizState {
   lastLostLife?: string[] | undefined;
   /** Who won the tie-breaker, if one was played. */
   tieBreakWinner?: string | undefined;
+  /** Why first place stays shared: no question was left for a tie-breaker, or nobody got it right. */
+  tieUnbroken?: "noQuestion" | "nobodyRight" | undefined;
+  /** When the game ended, set by the orchestrator so recording it twice gives the same history entry. */
+  endedAt?: string | undefined;
   /** Everyone who has answered at least once. */
   players: string[];
   /** Per-question results for the game's history. */

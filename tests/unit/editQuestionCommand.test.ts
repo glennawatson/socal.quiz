@@ -5,7 +5,8 @@ import {
   InteractionResponseType,
   InteractionType,
 } from "discord-api-types/v10";
-import { EditQuestionCommand } from "../../src/handlers/actions/editQuestionCommand.ts";
+import { bankHash, EditQuestionCommand } from "../../src/handlers/actions/editQuestionCommand.ts";
+import { RestError } from "@azure/data-tables";
 import type { IQuestionStorage } from "../../src/util/IQuestionStorage.interfaces.ts";
 import type { Question } from "../../src/question.interfaces.ts";
 import { createEphemeralResponse, generateOptionMissingErrorResponse } from "../../src/util/interactionHelpers.ts";
@@ -187,7 +188,7 @@ describe("EditQuestionCommand", () => {
     it("stores an uploaded picture and marks the question as having one", async () => {
       await command.handleModalSubmit(submission(validFields, { uploadedUrl: "https://cdn.discordapp.com/a.png" }));
 
-      expect(storage.storeQuestionImage).toHaveBeenCalledWith("https://cdn.discordapp.com/a.png", questionId, "QuestionImage");
+      expect(storage.storeQuestionImage).toHaveBeenCalledWith("https://cdn.discordapp.com/a.png", "guild", questionId, "QuestionImage");
       expect(storage.upsertQuestionBank.mock.calls[0]![0].questions[0].imagePartitionKey).toBe(`${questionId}-question`);
     });
 
@@ -231,6 +232,33 @@ describe("EditQuestionCommand", () => {
       expect(response.data.content).toContain("down");
     });
 
+    it("finds a bank whose name was too long for the form's ID by its hash", async () => {
+      const longName = "A very long bank name that goes on and on past what fits in an ID";
+      storage.getQuestionBankNames.mockResolvedValue(["other", longName]);
+      storage.getQuestionBank.mockResolvedValue({ guildId: "guild", name: longName, questions: [createQuestion()] });
+
+      const response = await command.handleModalSubmit(
+        submission(validFields, { customId: `edit_question_${questionId}_#${bankHash(longName)}` }),
+      );
+
+      expect(storage.getQuestionBank).toHaveBeenCalledWith("guild", longName);
+      expect(response).toEqual(createEphemeralResponse(`Updated question 1 in bank ${longName}.`));
+    });
+
+    it("says when the hashed bank no longer exists", async () => {
+      storage.getQuestionBankNames.mockResolvedValue(["other"]);
+      expect(await command.handleModalSubmit(submission(validFields, { customId: `edit_question_${questionId}_#abc` }))).toEqual(
+        createEphemeralResponse("That question's bank no longer exists."),
+      );
+    });
+
+    it("saves again from a fresh read when someone else saved the bank first", async () => {
+      storage.upsertQuestionBank.mockRejectedValueOnce(new RestError("changed", { statusCode: 412 })).mockResolvedValue(undefined);
+      await command.handleModalSubmit(submission(validFields));
+      expect(storage.getQuestionBank).toHaveBeenCalledTimes(2);
+      expect(storage.upsertQuestionBank).toHaveBeenCalledTimes(2);
+    });
+
     it("keeps an explanation that was written, and asks for answers when the field is missing", async () => {
       await command.handleModalSubmit(submission({ ...validFields, explanation: " Six. " }));
       expect(storage.upsertQuestionBank.mock.calls[0]![0].questions[0].explanation).toBe("Six.");
@@ -260,6 +288,14 @@ describe("EditQuestionCommand", () => {
       storage.getQuestionBank.mockRejectedValue(new Error("down"));
       const response = (await command.execute(slash([bankOption, questionOption(1)]))) as any;
       expect(response.data.content).toContain("down");
+    });
+
+    it("puts a bank name too long for the form's ID in as a short hash", async () => {
+      const longName = "A very long bank name that goes on and on past what fits in an ID";
+      storage.getQuestionBank.mockResolvedValue({ guildId: "guild", name: longName, questions: [createQuestion()] });
+      const response = (await command.execute(slash([{ ...bankOption, value: longName }, questionOption(1)]))) as any;
+      expect(response.data.custom_id).toBe(`edit_question_${questionId}_#${bankHash(longName)}`);
+      expect(response.data.custom_id.length).toBeLessThanOrEqual(100);
     });
   });
 });

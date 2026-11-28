@@ -5,13 +5,14 @@ import { Routes } from "discord-api-types/v10";
 vi.mock("../../src/util/config.ts", () => ({
   Config: {
     rest: { post: vi.fn(), put: vi.fn(), delete: vi.fn() },
-    playerStatsStorage: { get: vi.fn(), save: vi.fn() },
+    playerStatsStorage: undefined,
     gameHistoryStorage: { add: vi.fn() },
     guildQuizConfigStorage: { getConfig: vi.fn(), upsertConfig: vi.fn() },
   },
 }));
 
-import { addGameToStats, gameStatsChange, passWinnerRole, recordGame } from "../../src/handlers/gameRecorder.ts";
+import { addGameToStats, gameIdFor, gameStatsChange, passWinnerRole, recordGame } from "../../src/handlers/gameRecorder.ts";
+import { type MemoryStats, memoryStats } from "../helpers/memoryStats.ts";
 import { newAchievements } from "../../src/handlers/achievements.ts";
 import { Config } from "../../src/util/config.ts";
 import { emptyStats, periodsFor, type PlayerStats } from "../../src/util/playerStatsStorage.ts";
@@ -94,16 +95,19 @@ describe("achievements", () => {
 });
 
 describe("recordGame", () => {
+  let stats: MemoryStats;
+
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(Config.playerStatsStorage.get).mockImplementation(async (_guild, period, userId) => emptyStats(userId, period));
+    stats = memoryStats();
+    (Config as { playerStatsStorage: unknown }).playerStatsStorage = stats.storage;
     vi.mocked(Config.guildQuizConfigStorage.getConfig).mockResolvedValue(undefined);
   });
 
   it("saves all-time, monthly and weekly stats for every player", async () => {
     await recordGame(finished());
 
-    const saved = vi.mocked(Config.playerStatsStorage.save).mock.calls.map(([, stats]) => `${stats.period}|${stats.userId}|${stats.points}`);
+    const saved = [...stats.rows.values()].map((row) => `${row.period}|${row.userId}|${row.points}`);
     expect(saved).toEqual([
       "all|u1|500",
       "m:2026-11|u1|500",
@@ -120,10 +124,8 @@ describe("recordGame", () => {
   it("stores achievements on the all-time row and announces them", async () => {
     await recordGame(finished());
 
-    const allTime = vi.mocked(Config.playerStatsStorage.save).mock.calls.find(([, s]) => s.period === "all" && s.userId === "u1")![1];
-    expect(allTime.achievements).toEqual(["first-win", "podium", "on-fire", "perfect-round", "speed-demon"]);
-    const monthly = vi.mocked(Config.playerStatsStorage.save).mock.calls.find(([, s]) => s.period === "m:2026-11")![1];
-    expect(monthly.achievements).toEqual([]);
+    expect(stats.rows.get("all|u1")!.achievements).toEqual(["first-win", "podium", "on-fire", "perfect-round", "speed-demon"]);
+    expect(stats.rows.get("m:2026-11|u1")!.achievements).toEqual([]);
 
     const [route, { body }] = vi.mocked(Config.rest.post).mock.calls[0] as [string, { body: { allowed_mentions: { users: string[] } } }];
     expect(route).toBe(Routes.channelMessages("channel123"));
@@ -131,19 +133,38 @@ describe("recordGame", () => {
     expect(body.allowed_mentions.users).toEqual(["u1", "u2"]);
   });
 
-  it("adds the game to the history with its winners", async () => {
-    await recordGame(finished());
+  it("adds the game to the history with its winners, under an ID and end time that do not change", async () => {
+    await recordGame({ ...finished(), endedAt: "2026-11-28T12:30:00Z" });
 
     expect(Config.gameHistoryStorage.add).toHaveBeenCalledWith(
       expect.objectContaining({
+        gameId: `channel123-${Temporal.Instant.from("2026-11-28T12:00:00Z").epochMilliseconds}`,
         guildId: "guild123",
         bankName: "bank1",
+        endedAt: "2026-11-28T12:30:00Z",
         playerCount: 3,
         winners: ["u1"],
         scores: { u1: 500, u2: 300 },
         questionStats: [{ questionId: "q1", question: "?", roundIndex: 0, answered: 3, correct: 2 }],
       }),
     );
+    expect(gameIdFor(finished())).toBe(gameIdFor(finished()));
+  });
+
+  it("uses the current time for a game that ended before the end time was kept", async () => {
+    await recordGame(finished());
+    const record = vi.mocked(Config.gameHistoryStorage.add).mock.calls[0]![0];
+    expect(Temporal.Instant.from(record.endedAt).epochMilliseconds).toBeGreaterThan(0);
+  });
+
+  it("counts a game once when the step runs again, and announces nothing the second time", async () => {
+    await recordGame(finished());
+    vi.mocked(Config.rest.post).mockClear();
+
+    await recordGame(finished());
+
+    expect(stats.rows.get("all|u1")).toMatchObject({ points: 500, games: 1 });
+    expect(Config.rest.post).not.toHaveBeenCalled();
   });
 
   it("keeps what the game added to each player, so it can be voided", async () => {
@@ -153,12 +174,34 @@ describe("recordGame", () => {
     expect(record.statsChanges!["u2"]).toMatchObject({ points: 300, wins: 0, podiums: 1 });
   });
 
+  it("crowns the last one standing in a knockout game, even with fewer points", async () => {
+    await recordGame({ ...finished(), format: "lastStanding", eliminated: ["u1", "u3"] });
+    const record = vi.mocked(Config.gameHistoryStorage.add).mock.calls[0]![0];
+    expect(record.winners).toEqual(["u2"]);
+    expect(stats.rows.get("all|u2")).toMatchObject({ wins: 1 });
+    expect(stats.rows.get("all|u1")).toMatchObject({ wins: 0, podiums: 1 });
+  });
+
+  it("still saves the game and passes the role on when the announcement fails", async () => {
+    vi.mocked(Config.rest.post).mockRejectedValueOnce(new Error("Missing Access"));
+    vi.mocked(Config.guildQuizConfigStorage.getConfig).mockResolvedValue({ guildId: "g", scope: "default", winnerRoleId: "r" });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await recordGame(finished());
+
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("Could not announce achievements"));
+    expect(Config.rest.put).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
   it("posts nothing when nobody earned an achievement", async () => {
-    vi.mocked(Config.playerStatsStorage.get).mockImplementation(async (_guild, period, userId) => ({
-      ...emptyStats(userId, period),
-      achievements: ["first-win", "podium", "on-fire", "perfect-round", "speed-demon"],
-    }));
-    await recordGame(makeQuizState({ players: ["u1"], totalScores: { u1: 0 } }));
+    for (const period of ["all", "m:2026-11", "w:2026-W48"]) {
+      stats.rows.set(`${period}|u1`, {
+        ...emptyStats("u1", period),
+        achievements: ["first-win", "podium", "on-fire", "perfect-round", "speed-demon"],
+      });
+    }
+    await recordGame(makeQuizState({ startedAt: "2026-11-28T12:00:00.000Z", players: ["u1"], totalScores: { u1: 0 } }));
     expect(Config.rest.post).not.toHaveBeenCalled();
   });
 });

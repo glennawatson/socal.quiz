@@ -10,6 +10,11 @@ vi.mock("durable-functions", () => ({
     orchestration: vi.fn(),
     activity: vi.fn(),
   },
+  input: { durableClient: vi.fn(() => ({ type: "durableClient" })) },
+  RetryOptions: vi.fn(function (this: Record<string, number>, first: number, attempts: number) {
+    this["firstRetryIntervalInMilliseconds"] = first;
+    this["maxNumberOfAttempts"] = attempts;
+  }),
   getClient: vi.fn(),
 }));
 
@@ -65,6 +70,10 @@ import {
 } from "../../src/handlers/quizStateManager.ts";
 import { recordGame } from "../../src/handlers/gameRecorder.ts";
 import { Config } from "../../src/util/config.ts";
+import * as df from "durable-functions";
+
+/** The activities registered when the module loaded, before any test clears the mocks. */
+const activityRegistrations = [...vi.mocked(df.app.activity).mock.calls] as [string, unknown][];
 
 /** A fake durable task. The orchestrator only reads `result` and calls `cancel`. */
 interface FakeTask {
@@ -129,7 +138,7 @@ function run(quiz: QuizState, steps: Step[]) {
         return new Date(now);
       },
       setCustomStatus: (status: { phase: string }) => statuses.push(structuredClone(status)),
-      callActivity: (name: string, input: unknown): FakeTask => ({
+      callActivityWithRetry: (name: string, _retry: unknown, input: unknown): FakeTask => ({
         kind: "activity",
         name,
         input: structuredClone(input),
@@ -408,7 +417,9 @@ describe("QuizOrchestrator", () => {
     it("can stop or move on while paused", () => {
       const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1"), createQuestion("q2")] }]);
       const stopped = run(quiz, [{ event: QuizEvent.Pause }, cancel]);
-      expect(stopped.names).not.toContain("CloseQuestion");
+      // The question is closed so its buttons stop working, but nothing is revealed or scored.
+      expect(stopped.names.slice(-1)).toEqual(["CloseQuestion"]);
+      expect(stopped.names).not.toContain("SendQuestionSummary");
 
       const moved = run(createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]), [{ event: QuizEvent.Pause }, next]);
       expect(moved.names).toContain("SendQuestionSummary");
@@ -482,7 +493,7 @@ describe("QuizOrchestrator", () => {
       });
       const result = run(quiz, [answer("q1", "user1", true), answer("q1", "user2", true), "timer", cancel]);
       expect(result.names).not.toContain("ShowFinalResults");
-      expect(result.names.at(-1)).toBe("PostQuestion");
+      expect(result.names.slice(-2)).toEqual(["PostQuestion", "CloseQuestion"]);
     });
 
     it("skips the tie-breaker when there is no spare question", () => {
@@ -491,6 +502,39 @@ describe("QuizOrchestrator", () => {
       });
       const result = run(quiz, [answer("q1", "user1", true), answer("q1", "user2", true), "timer"]);
       expect(result.names).not.toContain("PostTieBreak");
+    });
+  });
+
+  describe("controls sent at the wrong moment", () => {
+    it("drops a pause, resume or extend sent between questions instead of applying it to the next question", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1"), createQuestion("q2")] }]);
+      const result = run(quiz, [
+        "timer",
+        { event: QuizEvent.Pause },
+        { event: QuizEvent.Resume },
+        { event: QuizEvent.Extend, result: { seconds: 30 } },
+        "timer",
+        "timer",
+      ]);
+      expect(result.statuses.map((s) => s.phase)).not.toContain("paused");
+      expect(result.names.filter((n) => n === "PostQuestion")).toHaveLength(2);
+    });
+
+    it("drops a resume sent while a question is running, so it cannot end the next pause at once", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]);
+      const result = run(quiz, [{ event: QuizEvent.Resume }, { event: QuizEvent.Pause }, cancel]);
+      // The pause waited for a new resume rather than taking the stray one.
+      expect(result.statuses.at(-1)?.phase).toBe("paused");
+    });
+
+    it("skips the next round when /skip_round is used while the round results are showing", () => {
+      const quiz = createQuizState([
+        { name: "A", questions: [createQuestion("q1")] },
+        { name: "B", questions: [createQuestion("q2")] },
+        { name: "C", questions: [createQuestion("q3")] },
+      ]);
+      const result = run(quiz, ["timer", skipRound, "timer"]);
+      expect(result.all("PostQuestion").map((q) => q.currentQuestionId)).toEqual(["q1", "q3"]);
     });
   });
 
@@ -550,7 +594,8 @@ describe("QuizOrchestrator", () => {
 
       const result = run(quiz, [cancel]);
 
-      expect(result.names).toEqual(["PostRoundStart", "PostQuestion"]);
+      // Closing the question disables its buttons, so nobody keeps answering a game that has stopped.
+      expect(result.names).toEqual(["PostRoundStart", "PostQuestion", "CloseQuestion"]);
       expect(result.timers[0]!.cancel).toHaveBeenCalled();
       expect(result.timers[1]!.cancel).toHaveBeenCalled();
     });
@@ -681,6 +726,22 @@ describe("QuizOrchestrator", () => {
       expect(updateQuestionStatus).toHaveBeenCalledTimes(1);
       expect(updateQuestionStatus).toHaveBeenCalledWith(Config.rest, input, question, 2);
       expect(closeQuestion).toHaveBeenCalledWith(Config.rest, input, question, 2);
+    });
+
+    it("logs a failed step the game can do without, instead of failing and ending the game", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.mocked(updateQuestionStatus).mockRejectedValueOnce(new Error("Discord 500"));
+      await expect(UpdateQuestionStatus(roundQuiz(), {} as never)).resolves.toBeUndefined();
+      expect(error).toHaveBeenCalledWith(expect.stringContaining("UpdateQuestionStatus failed; the game carries on"));
+      error.mockRestore();
+    });
+
+    it("registers every activity with the Durable client input that getClient needs", () => {
+      const names = activityRegistrations.map(([name]) => name);
+      expect(names).toEqual(expect.arrayContaining(["PostQuestion", "RecordGame", "CloseQuestion"]));
+      for (const [, options] of activityRegistrations) {
+        expect(options).toMatchObject({ extraInputs: [{ type: "durableClient" }] });
+      }
     });
 
     it("SendQuestionSummary passes the question number within the round", async () => {

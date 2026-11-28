@@ -47,16 +47,6 @@ export function addScores(total: Scoreboard, round: Scoreboard): Scoreboard {
 }
 
 /**
- * Picks the podium: everyone ranked first, second or third.
- *
- * @param scores - The scoreboard to rank.
- * @returns The ranked entries with a rank of 3 or better and at least one point.
- */
-export function topThree(scores: Scoreboard): RankedScore[] {
-  return rankScores(scores).filter((entry) => entry.rank <= 3 && entry.score > 0);
-}
-
-/**
  * Formats points with the right plural.
  *
  * @param score - The number of points.

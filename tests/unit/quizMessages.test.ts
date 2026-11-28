@@ -324,6 +324,25 @@ describe("quizMessages", () => {
       expect(teamScores(quiz, { a: 10 })).toEqual({ red: 5 });
     });
 
+    it("says why first place stays shared when the tie could not be broken", () => {
+      const tied = { totalScores: { a: 5, b: 5 } };
+      expect(textOf(buildFinalResultsMessage(makeQuizState({ ...tied, tieUnbroken: "noQuestion" })))).toContain(
+        "Every question was played, so no spare question remained for a tie-breaker.",
+      );
+      expect(textOf(buildFinalResultsMessage(makeQuizState({ ...tied, tieUnbroken: "nobodyRight" })))).toContain(
+        "Nobody got the sudden-death question right, so the tie stands.",
+      );
+      expect(textOf(buildFinalResultsMessage(makeQuizState(tied)))).not.toContain("tie-breaker");
+    });
+
+    it("congratulates the last one standing in a knockout game, ahead of a knocked-out top scorer", () => {
+      const quiz = makeQuizState({ format: "threeLives", totalScores: { out: 900, survivor: 100 }, eliminated: ["out"] });
+      const text = textOf(buildFinalResultsMessage(quiz));
+      expect(text).toContain("<@survivor> wins the quiz!");
+      expect(text).toContain("🥇 <@survivor>");
+      expect(text).toContain("🥈 <@out>");
+    });
+
     it("shows team standings in the final results", () => {
       const quiz = makeQuizState({ teams: { a: "red" }, totalScores: { a: 5 } });
       expect(textOf(buildFinalResultsMessage(quiz))).toContain("Team standings\n**1.** <@&red> — 5 points");

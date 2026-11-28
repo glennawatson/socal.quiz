@@ -28,8 +28,11 @@ import {
   validateAuth,
   isErrorResponse,
   isValidationSuccess,
+  forgetSignIn,
+  signedInUser,
   type AuthResult,
 } from "../../src/util/authHelper.ts";
+import { Temporal } from "temporal-polyfill";
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
@@ -58,6 +61,8 @@ const createMockInvocationContext = (): InvocationContext =>
 describe("Auth Helper", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockFetch.mockReset();
+    forgetSignIn();
     setupMocks();
   });
 
@@ -272,13 +277,13 @@ describe("Auth Helper", () => {
       expect(result).toEqual({ userId: "test-user", guildId: "test-guild", canManageGuild: true });
     });
 
-    it("should return 401 if token validation fails", async () => {
+    it("reports a failure to reach Discord as a temporary problem, not a bad sign-in", async () => {
       mockHttpRequest = createMockHttpRequest(
         { Authorization: "Bearer test-token" },
         { guildId: "test-guild" },
       );
 
-      mockFetch.mockRejectedValue(new Error("Invalid token"));
+      mockFetch.mockRejectedValue(new Error("network down"));
 
       const result = await validateAuthAndQuizMasterAccess(
         mockHttpRequest,
@@ -286,10 +291,57 @@ describe("Auth Helper", () => {
       );
 
       expect(result).toEqual({
-        status: 401,
+        status: 503,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify("Invalid token"),
+        body: JSON.stringify("Could not check your access right now. Try again shortly."),
       });
+    });
+  });
+
+  describe("signedInUser", () => {
+    const page = (ids: string[]) => ({ ok: true, json: async () => ids.map((id) => ({ id, owner: false, permissions: "0" })) });
+    const user = { ok: true, json: async () => ({ id: "test-user" }) };
+
+    it("reads every page of the user's guilds", async () => {
+      const full = Array.from({ length: 200 }, (_, i) => `g${String(i).padStart(3, "0")}`);
+      mockFetch.mockResolvedValueOnce(page(full)).mockResolvedValueOnce(page(["g200"])).mockResolvedValueOnce(user);
+
+      const signedIn = await signedInUser("token-a");
+
+      expect(typeof signedIn !== "string" && signedIn.guilds).toHaveLength(201);
+      expect(mockFetch.mock.calls[0]![0]).toBe("https://discord.com/api/v10/users/@me/guilds?limit=200&after=0");
+      expect(mockFetch.mock.calls[1]![0]).toBe("https://discord.com/api/v10/users/@me/guilds?limit=200&after=g199");
+    });
+
+    it("reuses a lookup for a minute, and forgets a revoked token", async () => {
+      mockFetch.mockResolvedValueOnce(page(["g"])).mockResolvedValueOnce(user);
+      await signedInUser("token-b");
+      await signedInUser("token-b");
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+
+      forgetSignIn("token-b");
+      mockFetch.mockResolvedValueOnce(page(["g"])).mockResolvedValueOnce(user);
+      await signedInUser("token-b");
+      expect(mockFetch).toHaveBeenCalledTimes(4);
+    });
+
+    it("looks again once a lookup has expired, and drops expired lookups", async () => {
+      const start = Temporal.Instant.from("2026-11-28T12:00:00Z");
+      const clock = vi.spyOn(Temporal.Now, "instant").mockReturnValue(start);
+      mockFetch.mockResolvedValueOnce(page(["g"])).mockResolvedValueOnce(user);
+      await signedInUser("token-c");
+
+      clock.mockReturnValue(start.add({ minutes: 2 }));
+      mockFetch
+        .mockResolvedValueOnce(page(["g"]))
+        .mockResolvedValueOnce(user)
+        .mockResolvedValueOnce(page(["g"]))
+        .mockResolvedValueOnce(user);
+      await signedInUser("token-d");
+      await signedInUser("token-c");
+
+      expect(mockFetch).toHaveBeenCalledTimes(6);
+      clock.mockRestore();
     });
   });
 

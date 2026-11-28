@@ -33,6 +33,7 @@ import {
 import { applyCorrection, isPlayerCorrection } from "../handlers/playerCorrection.ts";
 import { judgeQuestion } from "../handlers/scoring.ts";
 import { addScores } from "../handlers/scoreboard.ts";
+import { Temporal } from "temporal-polyfill";
 import { recordGame } from "../handlers/gameRecorder.ts";
 
 /** How often the question message's answer count is refreshed while answers come in. */
@@ -95,6 +96,25 @@ class EventWaits {
 type WaitOutcome = "timer" | "next" | "skipRound" | "cancel";
 
 /**
+ * How often a game step is retried. Discord and storage have brief outages, and without a retry one failed call
+ * would end the whole game. A post that went through just before its activity failed can appear twice, which is
+ * better than a game that stops; recording a game skips work that was already saved, so it is safe to repeat.
+ */
+const StepRetry = new df.RetryOptions(2000, 3);
+
+/**
+ * Calls a game step, retrying it if it fails.
+ *
+ * @param context - The orchestration context.
+ * @param name - The activity's name.
+ * @param input - Its input.
+ * @returns The activity task.
+ */
+function callStep(context: OrchestrationContext, name: string, input: unknown): Task {
+  return context.df.callActivityWithRetry(name, StepRetry, input);
+}
+
+/**
  * The orchestration's current time in milliseconds; replay-safe.
  *
  * @param context - The orchestration context.
@@ -155,13 +175,17 @@ function* waitForQuizmaster(
     const skipRound = waits.get(QuizEvent.SkipRound);
     const cancel = waits.get(QuizEvent.Cancel);
     const correct = waits.get(QuizEvent.Correct);
-    const winner: unknown = yield context.df.Task.any(
-      timer ? [timer, next, skipRound, cancel, correct] : [next, skipRound, cancel, correct],
-    );
+    // No question is open, so these do nothing now; taking them here stops them acting on the next question.
+    const stray = [waits.get(QuizEvent.Pause), waits.get(QuizEvent.Resume), waits.get(QuizEvent.Extend)];
+    const events = [next, skipRound, cancel, correct, ...stray];
+    const winner: unknown = yield context.df.Task.any(timer ? [timer, ...events] : events);
     waits.consume(winner);
 
     if (winner === correct) {
       correctPlayer(context, quiz, correct, "between");
+      continue;
+    }
+    if (stray.includes(winner as Task)) {
       continue;
     }
 
@@ -209,7 +233,20 @@ function* runQuestion(
     const extend = waits.get(QuizEvent.Extend);
     const pause = waits.get(QuizEvent.Pause);
     const correct = waits.get(QuizEvent.Correct);
-    const winner: unknown = yield context.df.Task.any([timer, refresh, answer, next, skipRound, cancel, extend, pause, correct]);
+    // A resume while the question is running does nothing; taking it here stops it ending the next pause at once.
+    const strayResume = waits.get(QuizEvent.Resume);
+    const winner: unknown = yield context.df.Task.any([
+      timer,
+      refresh,
+      answer,
+      next,
+      skipRound,
+      cancel,
+      extend,
+      pause,
+      correct,
+      strayResume,
+    ]);
     waits.consume(winner);
 
     if (winner === correct) {
@@ -217,10 +254,17 @@ function* runQuestion(
       continue;
     }
 
+    if (winner === strayResume) {
+      continue;
+    }
+
     if (winner === answer) {
       const event: unknown = answer.result;
       if (isAnswerEvent(event)) {
-        recordAnswer(quiz, event, now(context) - openedAt - pausedMs);
+        // Time the answer from when the player pressed, not when it reached the orchestrator, which may have been
+        // busy; answers that arrive in the same batch would otherwise all look equally fast.
+        const answeredAt = Math.min(event.answeredAtMs ?? now(context), now(context));
+        recordAnswer(quiz, event, answeredAt - openedAt - pausedMs);
       }
       continue;
     }
@@ -229,7 +273,7 @@ function* runQuestion(
       if (quiz.answers.length !== reportedAnswers) {
         reportedAnswers = quiz.answers.length;
         context.df.setCustomStatus(liveStatus(quiz, "question"));
-        yield context.df.callActivity("UpdateQuestionStatus", quiz);
+        yield callStep(context,"UpdateQuestionStatus", quiz);
       }
       refresh = timerAt(context, now(context) + StatusRefreshMs);
       continue;
@@ -243,7 +287,7 @@ function* runQuestion(
       quiz.questionEndsAt = endsAt;
       timer = timerAt(context, endsAt);
       context.df.setCustomStatus(liveStatus(quiz, "question"));
-      yield context.df.callActivity("UpdateQuestionStatus", quiz);
+      yield callStep(context,"UpdateQuestionStatus", quiz);
       continue;
     }
 
@@ -254,7 +298,7 @@ function* runQuestion(
       const remaining = Math.max(endsAt - pausedAt, 1000);
       quiz.paused = true;
       context.df.setCustomStatus(liveStatus(quiz, "paused"));
-      yield context.df.callActivity("UpdateQuestionStatus", quiz);
+      yield callStep(context,"UpdateQuestionStatus", quiz);
 
       const resume = waits.get(QuizEvent.Resume);
       const resumeNext = waits.get(QuizEvent.NextQuestion);
@@ -273,7 +317,7 @@ function* runQuestion(
       timer = timerAt(context, endsAt);
       refresh = timerAt(context, now(context) + StatusRefreshMs);
       context.df.setCustomStatus(liveStatus(quiz, "question"));
-      yield context.df.callActivity("UpdateQuestionStatus", quiz);
+      yield callStep(context,"UpdateQuestionStatus", quiz);
       continue;
     }
 
@@ -306,15 +350,14 @@ function* playQuestion(
   timeLimitMs: number,
 ): Generator<Task, WaitOutcome, unknown> {
   quiz.questionEndsAt = now(context) + timeLimitMs;
-  const posted = (yield context.df.callActivity("PostQuestion", quiz)) as PostedQuestion | undefined;
+  const posted = (yield callStep(context,"PostQuestion", quiz)) as PostedQuestion | undefined;
   quiz.questionMessageId = posted?.messageId;
   quiz.questionImageUrl = posted?.imageUrl;
   context.df.setCustomStatus(liveStatus(quiz, "question"));
 
   const outcome: WaitOutcome = yield* runQuestion(context, waits, quiz, timeLimitMs);
-  if (outcome !== "cancel") {
-    yield context.df.callActivity("CloseQuestion", quiz);
-  }
+  // Close it even when the quiz is stopped, so its buttons do not stay live for a game that has ended.
+  yield callStep(context, "CloseQuestion", quiz);
   return outcome;
 }
 
@@ -336,16 +379,22 @@ export const QuizOrchestrator: OrchestrationHandler = function* (context: Orches
   const pauseMs = quiz.advanceMode === QuizAdvanceMode.Manual ? undefined : quiz.summaryDurationMs;
   let questionsShown = 0;
   let gameDecided = false;
+  let skipNextRound = false;
 
   for (let roundIndex = 0; roundIndex < quiz.rounds.length && !gameDecided; roundIndex++) {
     const round = quiz.rounds[roundIndex];
     if (!round || round.questions.length === 0) {
       continue;
     }
+    if (skipNextRound) {
+      // /skip_round in the pause after a round's results skips the round that was about to start.
+      skipNextRound = false;
+      continue;
+    }
 
     quiz.roundIndex = roundIndex;
     quiz.roundScores = {};
-    yield context.df.callActivity("PostRoundStart", quiz);
+    yield callStep(context,"PostRoundStart", quiz);
     let questionsPlayed = 0;
 
     for (let questionIndex = 0; questionIndex < round.questions.length; questionIndex++) {
@@ -364,9 +413,9 @@ export const QuizOrchestrator: OrchestrationHandler = function* (context: Orches
       finishQuestion(quiz, question, timeLimitMs, round.pointsMultiplier ?? 1);
       questionsPlayed++;
       questionsShown++;
-      yield context.df.callActivity("SendQuestionSummary", quiz);
+      yield callStep(context,"SendQuestionSummary", quiz);
       if (quiz.answers.some((a) => a.token)) {
-        yield context.df.callActivity("RevealToPlayers", quiz);
+        yield callStep(context,"RevealToPlayers", quiz);
       }
 
       gameDecided = isKnockoutDecided(quiz);
@@ -377,7 +426,7 @@ export const QuizOrchestrator: OrchestrationHandler = function* (context: Orches
       // The messages take turns; with none, the slice is empty and nothing is posted.
       const turn = (questionsShown - 1) % quiz.interQuestionMessages.length;
       for (const message of quiz.interQuestionMessages.slice(turn, turn + 1)) {
-        yield context.df.callActivity("PostInterQuestionMessage", { channelId: quiz.channelId, message });
+        yield callStep(context,"PostInterQuestionMessage", { channelId: quiz.channelId, message });
       }
 
       context.df.setCustomStatus(liveStatus(quiz, "between"));
@@ -391,7 +440,7 @@ export const QuizOrchestrator: OrchestrationHandler = function* (context: Orches
     }
 
     finishRound(quiz, questionsPlayed);
-    yield context.df.callActivity("ShowRoundResults", quiz);
+    yield callStep(context,"ShowRoundResults", quiz);
     // The round is now in the totals; clear it so the live standings and score fixes do not count it twice.
     quiz.roundScores = {};
     context.df.setCustomStatus(liveStatus(quiz, "between"));
@@ -403,15 +452,20 @@ export const QuizOrchestrator: OrchestrationHandler = function* (context: Orches
       if (pause === "cancel") {
         return;
       }
+      skipNextRound = pause === "skipRound";
     }
   }
 
   const leaders = quiz.rules.tieBreaker ? tiedLeaders(quiz) : [];
   const decider = quiz.spareQuestions[0];
+  if (leaders.length > 1 && !decider) {
+    // Every question was played, so there is none left to break the tie; the final results say so.
+    quiz.tieUnbroken = "noQuestion";
+  }
   if (leaders.length > 1 && decider) {
     quiz.onlyUserIds = leaders;
     startQuestion(quiz, decider);
-    yield context.df.callActivity("PostTieBreak", quiz);
+    yield callStep(context,"PostTieBreak", quiz);
     const outcome: WaitOutcome = yield* playQuestion(context, waits, quiz, decider.questionShowTimeMs);
     if (outcome === "cancel") {
       return;
@@ -424,15 +478,19 @@ export const QuizOrchestrator: OrchestrationHandler = function* (context: Orches
     if (winner) {
       quiz.tieBreakWinner = winner.userId;
       quiz.totalScores = addScores(quiz.totalScores, { [winner.userId]: 1 });
+    } else {
+      quiz.tieUnbroken = "nobodyRight";
     }
-    yield context.df.callActivity("SendQuestionSummary", quiz);
+    yield callStep(context,"SendQuestionSummary", quiz);
     quiz.onlyUserIds = undefined;
   }
 
   quiz.currentQuestionId = undefined;
-  yield context.df.callActivity("ShowFinalResults", quiz);
+  // Fixed here, so recording the game again after a retry writes the same history entry.
+  quiz.endedAt = Temporal.Instant.fromEpochMilliseconds(now(context)).toString();
+  yield callStep(context,"ShowFinalResults", quiz);
   context.df.setCustomStatus(liveStatus(quiz, "finished"));
-  yield context.df.callActivity("RecordGame", quiz);
+  yield callStep(context,"RecordGame", quiz);
 };
 
 df.app.orchestration("QuizOrchestrator", QuizOrchestrator);
@@ -445,6 +503,22 @@ df.app.orchestration("QuizOrchestrator", QuizOrchestrator);
  */
 async function initializeActivity(context: InvocationContext): Promise<void> {
   await Config.initialize(df.getClient(context));
+}
+
+/**
+ * Runs a step the game can do without, logging a failure instead of failing the activity: an unrefreshed answer
+ * count or a missed private reveal must not end the whole game.
+ *
+ * @param name - The step, for the log.
+ * @param work - The step.
+ * @returns A promise that resolves when the step has run or failed.
+ */
+async function bestEffort(name: string, work: () => Promise<void>): Promise<void> {
+  try {
+    await work();
+  } catch (error) {
+    console.error(`${name} failed; the game carries on: ${String(error)}`);
+  }
 }
 
 /**
@@ -494,7 +568,9 @@ export const UpdateQuestionStatus: ActivityHandler = async (
   await initializeActivity(context);
   const current = getCurrentQuestion(input);
   if (current) {
-    await updateQuestionStatus(Config.rest, input, current.question, current.questionNumber);
+    await bestEffort("UpdateQuestionStatus", () =>
+      updateQuestionStatus(Config.rest, input, current.question, current.questionNumber),
+    );
   }
 };
 
@@ -509,7 +585,7 @@ export const CloseQuestion: ActivityHandler = async (input: QuizState, context: 
   await initializeActivity(context);
   const current = getCurrentQuestion(input);
   if (current) {
-    await closeQuestion(Config.rest, input, current.question, current.questionNumber);
+    await bestEffort("CloseQuestion", () => closeQuestion(Config.rest, input, current.question, current.questionNumber));
   }
 };
 
@@ -545,7 +621,7 @@ export const RevealToPlayers: ActivityHandler = async (input: QuizState, context
   await initializeActivity(context);
   const current = getCurrentQuestion(input);
   if (current) {
-    await revealToPlayers(Config.rest, input, current.question);
+    await bestEffort("RevealToPlayers", () => revealToPlayers(Config.rest, input, current.question));
   }
 };
 
@@ -567,7 +643,7 @@ export const PostInterQuestionMessage: ActivityHandler = async (
   context: InvocationContext,
 ): Promise<void> => {
   await initializeActivity(context);
-  await postInterQuestionMessage(Config.rest, input.channelId, input.message);
+  await bestEffort("PostInterQuestionMessage", () => postInterQuestionMessage(Config.rest, input.channelId, input.message));
 };
 
 /**
@@ -618,14 +694,22 @@ export const RecordGame: ActivityHandler = async (input: QuizState, context: Inv
   await recordGame(input);
 };
 
-df.app.activity("PostRoundStart", { handler: PostRoundStart });
-df.app.activity("PostQuestion", { handler: PostQuestion });
-df.app.activity("UpdateQuestionStatus", { handler: UpdateQuestionStatus });
-df.app.activity("CloseQuestion", { handler: CloseQuestion });
-df.app.activity("SendQuestionSummary", { handler: SendQuestionSummary });
-df.app.activity("RevealToPlayers", { handler: RevealToPlayers });
-df.app.activity("PostInterQuestionMessage", { handler: PostInterQuestionMessage });
-df.app.activity("ShowRoundResults", { handler: ShowRoundResults });
-df.app.activity("PostTieBreak", { handler: PostTieBreak });
-df.app.activity("ShowFinalResults", { handler: ShowFinalResults });
-df.app.activity("RecordGame", { handler: RecordGame });
+/** The quiz's activities, by the name the orchestrator calls them with. */
+const Activities: Record<string, ActivityHandler> = {
+  PostRoundStart,
+  PostQuestion,
+  UpdateQuestionStatus,
+  CloseQuestion,
+  SendQuestionSummary,
+  RevealToPlayers,
+  PostInterQuestionMessage,
+  ShowRoundResults,
+  PostTieBreak,
+  ShowFinalResults,
+  RecordGame,
+};
+
+// Each activity reads the Durable client to set up Config, and getClient only works with the input registered.
+for (const [name, handler] of Object.entries(Activities)) {
+  df.app.activity(name, { handler, extraInputs: [df.input.durableClient()] });
+}

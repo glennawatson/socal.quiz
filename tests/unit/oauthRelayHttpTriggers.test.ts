@@ -198,18 +198,21 @@ describe("oauthRelayHttpTriggers", () => {
       );
     });
 
-    it("should return 400 when authorization_code is missing code or redirect_uri", async () => {
-      const req = createMockHttpRequest({
-        method: "POST",
-        body: "grant_type=authorization_code",
-      });
-      const context = createMockContext();
-
-      const response = await exchangeToken(req, context);
-
-      expect(response.status).toBe(400);
-      const body = JSON.parse(response.body as string);
-      expect(body.error).toBe("code and redirect_uri are required in the request body");
+    it("should return 400 when authorization_code is missing code, redirect_uri or the PKCE verifier", async () => {
+      for (const body of [
+        "grant_type=authorization_code",
+        "grant_type=authorization_code&code=c&code_verifier=v",
+        // The relay adds the client secret, so without the verifier a stolen code could be exchanged here.
+        "grant_type=authorization_code&code=c&redirect_uri=http%3A%2F%2Fx",
+        "grant_type=authorization_code&code=c&redirect_uri=http%3A%2F%2Fx&code_verifier=",
+      ]) {
+        const response = await exchangeToken(createMockHttpRequest({ method: "POST", body }), createMockContext());
+        expect(response.status).toBe(400);
+        expect(JSON.parse(response.body as string).error).toBe(
+          "code, redirect_uri and code_verifier are required in the request body",
+        );
+      }
+      expect(mockOAuth2Relay.exchangeCodeForToken).not.toHaveBeenCalled();
     });
 
     it("should exchange refresh_token successfully", async () => {
@@ -271,7 +274,7 @@ describe("oauthRelayHttpTriggers", () => {
 
       const req = createMockHttpRequest({
         method: "POST",
-        body: "grant_type=authorization_code&code=test-code&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcallback",
+        body: "grant_type=authorization_code&code=test-code&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcallback&code_verifier=v",
       });
       const context = createMockContext();
 

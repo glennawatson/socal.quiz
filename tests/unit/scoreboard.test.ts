@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addScores, formatPoints, rankScores, topThree } from "../../src/handlers/scoreboard.ts";
+import { addScores, formatPoints, rankScores } from "../../src/handlers/scoreboard.ts";
 
 describe("scoreboard", () => {
   it("ranks highest first and gives tied scores the same rank", () => {
@@ -21,14 +21,6 @@ describe("scoreboard", () => {
 
     expect(addScores(total, round)).toEqual({ alice: 3, bob: 3 });
     expect(total).toEqual({ alice: 2 });
-  });
-
-  it("puts everyone ranked third or better with points on the podium", () => {
-    expect(topThree({ a: 4, b: 4, c: 2, d: 1, e: 0 }).map((e) => e.userId)).toEqual(["a", "b", "c"]);
-  });
-
-  it("leaves players with no points off the podium", () => {
-    expect(topThree({ a: 0, b: 0 })).toEqual([]);
   });
 
   it("pluralises points", () => {

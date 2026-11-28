@@ -3,6 +3,7 @@ import { InteractionResponseType, InteractionType, MessageFlags, Routes } from "
 
 vi.mock("durable-functions", () => ({
   app: { orchestration: vi.fn(), activity: vi.fn() },
+  input: { durableClient: vi.fn(() => ({ type: "durableClient" })) },
   getClient: vi.fn(),
 }));
 
@@ -21,6 +22,10 @@ import {
 } from "../../src/functions/DeferredInteractionOrchestrator.ts";
 import { Config } from "../../src/util/config.ts";
 import { createEphemeralResponse } from "../../src/util/interactionHelpers.ts";
+import * as df from "durable-functions";
+
+/** The activities registered when the module loaded, before any test clears the mocks. */
+const activityRegistrations = [...vi.mocked(df.app.activity).mock.calls];
 
 const command = (name: string, type = InteractionType.ApplicationCommand) =>
   ({ type, application_id: "app", token: "tok", data: { name } }) as never;
@@ -33,6 +38,19 @@ describe("deferredInteractions", () => {
     expect(shouldDefer(command("delete_question_bank"))).toBe(true);
     expect(shouldDefer(command("next_question"))).toBe(false);
     expect(shouldDefer(command("start_quiz", InteractionType.ApplicationCommandAutocomplete))).toBe(false);
+  });
+
+  it("defers the add and edit question forms, which download and shrink pictures", () => {
+    const form = (custom_id: string) => ({ type: InteractionType.ModalSubmit, data: { custom_id } }) as never;
+    expect(shouldDefer(form("add_question_to_bank"))).toBe(true);
+    expect(shouldDefer(form("edit_question_q1_Movies"))).toBe(true);
+    expect(shouldDefer(form("answermodal_q1"))).toBe(false);
+  });
+
+  it("registers the activity with the Durable client input that getClient needs", () => {
+    expect(activityRegistrations.find(([name]) => name === "RunDeferredInteraction")?.[1]).toMatchObject({
+      extraInputs: [{ type: "durableClient" }],
+    });
   });
 
   it("replies with an ephemeral deferred message", () => {

@@ -1,7 +1,7 @@
 import type { Question } from "../question.interfaces.ts";
 import { EmbedBuilder } from "@discordjs/builders";
 import { type APIMessage, type RESTPatchAPIWebhookWithTokenMessageJSONBody, Routes } from "discord-api-types/v10";
-import { QuizImageStorage } from "../util/quizImageStorage.ts";
+import { QuizImageStorage, scopedImageKey } from "../util/quizImageStorage.ts";
 import { REST } from "@discordjs/rest";
 import type { QuizState } from "./quizState.interfaces.ts";
 import type { InterQuestionMessage } from "../quizConfig.interfaces.ts";
@@ -31,14 +31,15 @@ export interface PostedQuestion {
  * Finds the picture for a question: a grid of the answer pictures if it has any, otherwise its own picture.
  *
  * @param imageStorage - Where pictures are stored.
+ * @param guildId - The guild playing the question.
  * @param question - The question.
  * @returns A link to the picture, or undefined.
  */
-async function questionImageUrl(imageStorage: QuizImageStorage, question: Question): Promise<string | undefined> {
+async function questionImageUrl(imageStorage: QuizImageStorage, guildId: string, question: Question): Promise<string | undefined> {
   if (question.answers.some((a) => a.imagePartitionKey)) {
     try {
-      const gridBuffer: Buffer = await composeAnswerGrid(question.answers, question.questionId, imageStorage);
-      const gridKey = `${question.questionId}-answer-grid`;
+      const gridBuffer: Buffer = await composeAnswerGrid(question.answers, guildId, question.questionId, imageStorage);
+      const gridKey = scopedImageKey(guildId, `${question.questionId}-answer-grid`);
       await imageStorage.uploadImageBuffer(gridBuffer, "AnswerImage", `${gridKey}.jpg`);
       return await imageStorage.getPresignedUrl("AnswerImage", gridKey);
     } catch (error) {
@@ -46,7 +47,7 @@ async function questionImageUrl(imageStorage: QuizImageStorage, question: Questi
       return undefined;
     }
   }
-  return question.imagePartitionKey ? await imageStorage.getQuestionImagePresignedUrl(question.questionId) : undefined;
+  return question.imagePartitionKey ? await imageStorage.getQuestionImagePresignedUrl(guildId, question.questionId) : undefined;
 }
 
 /**
@@ -66,7 +67,7 @@ export async function postQuestion(
   question: Question,
   questionNumber: number,
 ): Promise<PostedQuestion> {
-  const imageUrl = await questionImageUrl(imageStorage, question);
+  const imageUrl = await questionImageUrl(imageStorage, quiz.guildId, question);
   const message = (await rest.post(Routes.channelMessages(quiz.channelId), {
     body: buildQuestionMessage(quiz, question, questionNumber, "open", imageUrl),
   })) as APIMessage;
@@ -150,7 +151,7 @@ export async function sendQuestionSummary(
   questionNumber: number,
 ): Promise<void> {
   const explanationImage = question.explanationImagePartitionKey
-    ? await imageStorage.getExplanationImagePresignedUrl(question.questionId)
+    ? await imageStorage.getExplanationImagePresignedUrl(quiz.guildId, question.questionId)
     : undefined;
   await rest.post(Routes.channelMessages(quiz.channelId), {
     body: buildSummaryMessage(quiz, question, questionNumber, explanationImage),

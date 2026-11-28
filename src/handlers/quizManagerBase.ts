@@ -22,10 +22,29 @@ import {
 } from "../quizConfig.interfaces.ts";
 import type { Question } from "../question.interfaces.ts";
 import { buildRounds, parseQuestionSelection, prepareAnswers } from "./quizRounds.ts";
-import type { AnswerEvent } from "./answerEvent.interfaces.ts";
+import { type AnswerEvent, snowflakeTime } from "./answerEvent.interfaces.ts";
 import type { LiveStatus } from "./quizProgress.ts";
 import type { PlayerCorrection } from "./playerCorrection.ts";
 import { resolveLocale, t } from "./i18n.ts";
+
+/** The reply when a start is refused because a game is already running in the channel. */
+export const QuizAlreadyRunning = "A quiz is already running in this channel. Stop it with /stop_quiz first.";
+
+/** How every successful start reply begins. */
+const QuizStartedPrefix = "Quiz started";
+
+/**
+ * Whether a start reply says the quiz started, rather than why it could not.
+ *
+ * @param response - The reply from {@link QuizManagerBase.startQuiz}.
+ * @returns True if the quiz started.
+ */
+export function quizStarted(response: APIInteractionResponse): boolean {
+  return (
+    response.type === InteractionResponseType.ChannelMessageWithSource &&
+    (response.data.content ?? "").startsWith(QuizStartedPrefix)
+  );
+}
 
 /** What the quizmaster asked for when starting a quiz. */
 export interface StartQuizOptions {
@@ -124,6 +143,15 @@ export abstract class QuizManagerBase {
    * @returns A promise that resolves when the quiz is stopped.
    */
   public abstract stopQuiz(guildId: string, channelId: string): Promise<void>;
+
+  /**
+   * Whether a quiz is running in the specified guild and channel.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @returns True if a quiz is running there.
+   */
+  public abstract isQuizRunning(guildId: string, channelId: string): Promise<boolean>;
 
   /**
    * Skips the current question, or ends the pause between questions or rounds.
@@ -297,14 +325,17 @@ export abstract class QuizManagerBase {
       interQuestionMessages: settings.interQuestionMessages ?? [],
     });
 
-    await this.stopQuiz(guildId, channelId);
+    // Never stop a running game implicitly: a scheduled or second start would end someone's game without warning.
+    if (await this.isQuizRunning(guildId, channelId)) {
+      return createEphemeralResponse(QuizAlreadyRunning);
+    }
     await this.runQuiz(quiz);
 
     const roundText = rounds.length === 1 ? "1 round" : `${rounds.length} rounds`;
     const questionText = questions.length === 1 ? "1 question" : `${questions.length} questions`;
     const modeText =
       advanceMode === QuizAdvanceMode.Manual ? "manual mode: use /next_question to move on" : "automatic mode";
-    return createEphemeralResponse(`Quiz started with ${roundText} and ${questionText} in ${modeText}.`);
+    return createEphemeralResponse(`${QuizStartedPrefix} with ${roundText} and ${questionText} in ${modeText}.`);
   }
 
   /**
@@ -328,6 +359,7 @@ export abstract class QuizManagerBase {
       roles: member.roles,
       token: interaction.token,
       applicationId: interaction.application_id,
+      answeredAtMs: snowflakeTime(interaction.id),
     };
 
     if (interaction.type === InteractionType.ModalSubmit) {
@@ -373,6 +405,12 @@ export abstract class QuizManagerBase {
     event: AnswerEvent,
     locale: string | undefined,
   ): Promise<APIInteractionResponse> {
+    // Raising an event on a finished game, or for a question that has closed, still succeeds, so check first
+    // rather than tell a player that an answer counted when the quiz will ignore it.
+    const status = await this.getLiveStatus(guildId, channelId);
+    if (status?.phase !== "question" || status.questionId !== event.questionId) {
+      return createEphemeralResponse(t(locale, "noQuizRunning"));
+    }
     const received = await this.raiseAnswer(guildId, channelId, event);
     if (!received) {
       return createEphemeralResponse(t(locale, "noQuizRunning"));

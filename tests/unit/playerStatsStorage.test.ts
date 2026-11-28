@@ -21,13 +21,23 @@ const stats = (userId: string, points: number, wins = 0): PlayerStats => ({
 });
 
 describe("PlayerStatsStorage", () => {
-  let table: Record<"createTable" | "getEntity" | "upsertEntity" | "listEntities" | "deleteEntity", ReturnType<typeof vi.fn>>;
+  let table: Record<
+    "createTable" | "getEntity" | "createEntity" | "updateEntity" | "listEntities" | "deleteEntity",
+    ReturnType<typeof vi.fn>
+  >;
   let storage: PlayerStatsStorage;
   const saved = process.env.AZURE_STORAGE_CONNECTION_STRING;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    table = { createTable: vi.fn(), getEntity: vi.fn(), upsertEntity: vi.fn(), listEntities: vi.fn(), deleteEntity: vi.fn() };
+    table = {
+      createTable: vi.fn(),
+      getEntity: vi.fn(),
+      createEntity: vi.fn(),
+      updateEntity: vi.fn(),
+      listEntities: vi.fn(),
+      deleteEntity: vi.fn(),
+    };
     storage = new PlayerStatsStorage(undefined, table as never);
   });
 
@@ -53,16 +63,68 @@ describe("PlayerStatsStorage", () => {
     expect(table.createTable).toHaveBeenCalled();
   });
 
-  it("saves totals with the achievements as JSON and reads them back", async () => {
-    await storage.save("g", stats("u", 50));
-    const [entity, mode] = table.upsertEntity.mock.calls[0] as [Record<string, unknown>, string];
-    expect(mode).toBe("Replace");
+  it("creates a new player's row with the achievements as JSON, and reads it back", async () => {
+    table.getEntity.mockRejectedValueOnce(new RestError("missing", { statusCode: 404 }));
+    const result = await storage.update("g", "all", "u", () => stats("u", 50));
+    expect(result).toEqual({ stats: stats("u", 50), changed: true });
+
+    const [entity] = table.createEntity.mock.calls[0] as [Record<string, unknown>];
     expect(entity).toMatchObject({ partitionKey: "g", rowKey: "all|u", points: 50 });
     expect(entity).not.toHaveProperty("achievements");
 
     table.getEntity.mockResolvedValueOnce(entity);
     expect(await storage.get("g", "all", "u")).toEqual(stats("u", 50));
     expect(table.getEntity).toHaveBeenCalledWith("g", "all|u");
+  });
+
+  it("updates an existing row only if it has not changed since it was read", async () => {
+    table.getEntity.mockResolvedValueOnce({ ...stats("u", 10), etag: 'W/"1"' });
+    await storage.update("g", "all", "u", (before) => ({ ...before, points: before.points + 5 }));
+    expect(table.updateEntity).toHaveBeenCalledWith(expect.objectContaining({ points: 15 }), "Replace", { etag: 'W/"1"' });
+  });
+
+  it("reads the row again and redoes the change when another write got there first", async () => {
+    table.getEntity
+      .mockResolvedValueOnce({ ...stats("u", 10), etag: 'W/"1"' })
+      .mockResolvedValueOnce({ ...stats("u", 30), etag: 'W/"2"' });
+    table.updateEntity.mockRejectedValueOnce(new RestError("changed", { statusCode: 412 }));
+
+    const { stats: after } = await storage.update("g", "all", "u", (before) => ({ ...before, points: before.points + 5 }));
+
+    expect(after.points).toBe(35);
+    expect(table.updateEntity).toHaveBeenLastCalledWith(expect.objectContaining({ points: 35 }), "Replace", { etag: 'W/"2"' });
+  });
+
+  it("gives up after repeated conflicts, and passes other errors on at once", async () => {
+    table.getEntity.mockRejectedValue(new RestError("missing", { statusCode: 404 }));
+    table.createEntity.mockRejectedValue(new RestError("exists", { statusCode: 409 }));
+    await expect(storage.update("g", "all", "u", () => stats("u", 1))).rejects.toThrow("exists");
+    expect(table.createEntity).toHaveBeenCalledTimes(5);
+
+    table.createEntity.mockReset().mockRejectedValue(new Error("offline"));
+    await expect(storage.update("g", "all", "u", () => stats("u", 1))).rejects.toThrow("offline");
+    expect(table.createEntity).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies a change with an ID once per row, remembering the most recent changes", async () => {
+    table.getEntity.mockRejectedValueOnce(new RestError("missing", { statusCode: 404 }));
+    await storage.update("g", "all", "u", () => stats("u", 50), "game-1");
+    const created = table.createEntity.mock.calls[0]![0] as Record<string, unknown>;
+    expect(created["appliedJson0"]).toBe(JSON.stringify(["game-1"]));
+
+    // Running the same game step again finds its ID and leaves the totals alone.
+    table.getEntity.mockResolvedValueOnce({ ...created, etag: 'W/"1"' });
+    const again = await storage.update("g", "all", "u", (before) => ({ ...before, points: 999 }), "game-1");
+    expect(again).toEqual({ stats: stats("u", 50), changed: false });
+    expect(table.updateEntity).not.toHaveBeenCalled();
+
+    const many = Array.from({ length: 50 }, (_, i) => `old-${i}`);
+    table.getEntity.mockResolvedValueOnce({ ...stats("u", 1), appliedJson0: JSON.stringify(many), appliedJsonParts: 1, etag: "e" });
+    await storage.update("g", "all", "u", (before) => before, "new");
+    const kept = JSON.parse((table.updateEntity.mock.calls[0]![0] as Record<string, string>)["appliedJson0"]!) as string[];
+    expect(kept).toHaveLength(50);
+    expect(kept.at(-1)).toBe("new");
+    expect(kept[0]).toBe("old-1");
   });
 
   it("reads a row saved without achievements as having none", async () => {

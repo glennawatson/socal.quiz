@@ -39,6 +39,7 @@ export function changesFromScores(game: GameRecord): Record<string, PlayerStatsC
  * @param change - The change.
  * @param direction - 1 to add it, -1 to take it away.
  * @param at - A moment in the month and week to change.
+ * @param changeId - Identifies the change, so it is applied to each row at most once.
  * @returns The player's new all-time totals.
  */
 async function changePlayer(
@@ -48,12 +49,10 @@ async function changePlayer(
   change: PlayerStatsChange,
   direction: 1 | -1,
   at: Temporal.Instant,
+  changeId?: string,
 ): Promise<PlayerStats> {
-  const update = async (period: string): Promise<PlayerStats> => {
-    const after = applyStatsChange(await stats.get(guildId, period, userId), change, direction);
-    await stats.save(guildId, after);
-    return after;
-  };
+  const update = async (period: string): Promise<PlayerStats> =>
+    (await stats.update(guildId, period, userId, (before) => applyStatsChange(before, change, direction), changeId)).stats;
   const { month, week } = periodsFor(at);
   const allTime = await update(AllTime);
   await update(month);
@@ -73,8 +72,9 @@ async function changePlayer(
 export async function voidGame(stats: PlayerStatsStorage, history: GameHistoryStorage, game: GameRecord): Promise<number> {
   const changes = Object.entries(game.statsChanges ?? changesFromScores(game));
   const startedAt = Temporal.Instant.from(game.startedAt);
+  // Voiding twice at once, or a retry, must not take the game off anyone twice.
   for (const [userId, change] of changes) {
-    await changePlayer(stats, game.guildId, userId, change, -1, startedAt);
+    await changePlayer(stats, game.guildId, userId, change, -1, startedAt, `void:${game.gameId}`);
   }
   await history.remove(game);
   return changes.length;

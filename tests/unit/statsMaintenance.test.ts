@@ -4,6 +4,7 @@ import { adjustStats, changesFromScores, resetStats, voidGame } from "../../src/
 import { emptyStats, type PlayerStats, type PlayerStatsStorage } from "../../src/util/playerStatsStorage.ts";
 import type { GameHistoryStorage } from "../../src/util/gameHistoryStorage.ts";
 import type { GameRecord } from "../../shared/history.interfaces.ts";
+import { memoryStats } from "../helpers/memoryStats.ts";
 
 const game = (overrides: Partial<GameRecord> = {}): GameRecord => ({
   gameId: "game1",
@@ -25,18 +26,15 @@ describe("stats maintenance", () => {
   let history: GameHistoryStorage;
 
   beforeEach(() => {
-    rows = new Map();
-    stats = {
-      get: vi.fn(async (_guild: string, period: string, userId: string) => rows.get(`${period}|${userId}`) ?? emptyStats(userId, period)),
-      save: vi.fn(async (_guild: string, row: PlayerStats) => {
-        rows.set(`${row.period}|${row.userId}`, row);
-      }),
-      listPlayer: vi.fn(async (_guild: string, userId: string) => [...rows.values()].filter((row) => row.userId === userId)),
-      remove: vi.fn(async (_guild: string, row: PlayerStats) => {
-        rows.delete(`${row.period}|${row.userId}`);
-      }),
-    } as unknown as PlayerStatsStorage;
+    ({ rows, storage: stats } = memoryStats());
     history = { remove: vi.fn() } as unknown as GameHistoryStorage;
+  });
+
+  it("voids a game once, even if it is voided twice", async () => {
+    rows.set("all|a", { ...emptyStats("a", "all"), points: 1000, games: 4 });
+    await voidGame(stats, history, game({ scores: { a: 300 } }));
+    await voidGame(stats, history, game({ scores: { a: 300 } }));
+    expect(rows.get("all|a")).toMatchObject({ points: 700, games: 3 });
   });
 
   it("works out what an older game added from its scores", () => {

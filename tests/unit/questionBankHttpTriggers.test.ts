@@ -16,6 +16,7 @@ import {
   validateAuth,
   isErrorResponse,
   isValidationSuccess,
+  signedInUser,
 } from "../../src/util/authHelper.ts";
 
 vi.mock("../../src/util/authHelper.ts", () => ({
@@ -23,6 +24,7 @@ vi.mock("../../src/util/authHelper.ts", () => ({
   validateAuth: vi.fn(),
   isErrorResponse: vi.fn(),
   isValidationSuccess: vi.fn(),
+  signedInUser: vi.fn(),
 }));
 
 vi.mock("../../src/util/config.ts");
@@ -329,7 +331,33 @@ describe("Question Handlers", () => {
       );
     });
 
+    it("saves with the version the editor loaded", async () => {
+      mockHttpRequest = createMockHttpRequest({}, { name: "testBank", guildId: "testGuildId", questions: [], etag: 'W/"3"' });
+      await upsertQuestionBankHandler(mockHttpRequest, mockInvocationContext);
+      expect(mockQuestionStorage.upsertQuestionBank).toHaveBeenCalledWith(expect.objectContaining({ etag: 'W/"3"' }));
+    });
+
+    it("refuses a bank name that cannot be stored", async () => {
+      mockHttpRequest = createMockHttpRequest({}, { name: "Film / TV", guildId: "testGuildId", questions: [] });
+      const response = await upsertQuestionBankHandler(mockHttpRequest, mockInvocationContext);
+      expect(response.status).toBe(400);
+      expect(String(response.body)).toContain("cannot contain");
+      expect(mockQuestionStorage.upsertQuestionBank).not.toHaveBeenCalled();
+    });
+
+    it("says to reload when the bank was changed elsewhere since it was loaded", async () => {
+      (mockQuestionStorage.upsertQuestionBank as any).mockRejectedValue(new RestError("changed", { statusCode: 412 }));
+      const response = await upsertQuestionBankHandler(mockHttpRequest, mockInvocationContext);
+      expect(response.status).toBe(409);
+      expect(String(response.body)).toContain("Reload it");
+    });
+
     it("should return 500 if an error occurs", async () => {
+      (mockQuestionStorage.upsertQuestionBank as any).mockRejectedValue(
+        new RestError("busy", { statusCode: 503 }),
+      );
+      expect((await upsertQuestionBankHandler(mockHttpRequest, mockInvocationContext)).status).toBe(500);
+
       (mockQuestionStorage.upsertQuestionBank as any).mockRejectedValue(
         new Error("Update error"),
       );
@@ -558,6 +586,7 @@ describe("Question Handlers", () => {
       expect(response.status).toBe(200);
       expect(mockImageStorage.downloadAndValidateAnswerImage).toHaveBeenCalledWith(
         "https://example.com/answer-image.jpg",
+        "testGuildId",
         "q1",
         "a1",
       );
@@ -721,74 +750,63 @@ describe("Question Handlers", () => {
     it("should return 200 with accessible guilds on success", async () => {
       vi.mocked(validateAuth).mockResolvedValue({ token: "test-token" });
       vi.mocked(isValidationSuccess).mockReturnValue(true);
-
-      const userGuilds = [
-        { id: "guild1", name: "Guild 1" },
-        { id: "guild2", name: "Guild 2" },
-        { id: "guild3", name: "Guild 3" },
-      ];
-      const botGuilds = [
-        { id: "guild1", name: "Guild 1" },
-        { id: "guild3", name: "Guild 3" },
-      ];
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => userGuilds,
+      vi.mocked(signedInUser).mockResolvedValue({
+        user: { id: "u" } as never,
+        guilds: [
+          { id: "guild1", name: "Guild 1" },
+          { id: "guild2", name: "Guild 2" },
+          { id: "guild3", name: "Guild 3" },
+        ] as never,
       });
-      mockRest.get.mockResolvedValueOnce(botGuilds);
+      mockRest.get.mockResolvedValueOnce([
+        { id: "guild1", name: "Guild 1" },
+        { id: "guild3", name: "Guild 3" },
+      ]);
 
-      const response = await getGuildsHandler(
-        mockHttpRequest,
-        mockInvocationContext,
-      );
+      const response = await getGuildsHandler(mockHttpRequest, mockInvocationContext);
 
       expect(response.status).toBe(200);
       const body = JSON.parse(response.body as string);
-      expect(body).toHaveLength(2);
-      expect(body[0].id).toBe("guild1");
-      expect(body[1].id).toBe("guild3");
+      expect(body.map((g: { id: string }) => g.id)).toEqual(["guild1", "guild3"]);
+      expect(signedInUser).toHaveBeenCalledWith("test-token");
+    });
+
+    it("reads every page of the bot's guilds", async () => {
+      vi.mocked(validateAuth).mockResolvedValue({ token: "test-token" });
+      vi.mocked(isValidationSuccess).mockReturnValue(true);
+      vi.mocked(signedInUser).mockResolvedValue({ user: { id: "u" } as never, guilds: [{ id: "late" }] as never });
+      const firstPage = Array.from({ length: 200 }, (_, i) => ({ id: `b${String(i).padStart(3, "0")}` }));
+      mockRest.get.mockResolvedValueOnce(firstPage).mockResolvedValueOnce([{ id: "late" }]);
+
+      const response = await getGuildsHandler(mockHttpRequest, mockInvocationContext);
+
+      expect(JSON.parse(response.body as string)).toEqual([{ id: "late" }]);
+      const query = (call: number) => String((mockRest.get.mock.calls[call]![1] as { query: URLSearchParams }).query);
+      expect(query(0)).toBe("limit=200&after=0");
+      expect(query(1)).toBe("limit=200&after=b199");
     });
 
     it("should return 500 if user guilds fetch fails", async () => {
       vi.mocked(validateAuth).mockResolvedValue({ token: "test-token" });
       vi.mocked(isValidationSuccess).mockReturnValue(true);
+      vi.mocked(signedInUser).mockResolvedValue("Could not get the user guilds");
 
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        statusText: "Forbidden",
-      });
-
-      const response = await getGuildsHandler(
-        mockHttpRequest,
-        mockInvocationContext,
-      );
+      const response = await getGuildsHandler(mockHttpRequest, mockInvocationContext);
 
       expect(response.status).toBe(500);
-      expect(response.body).toBe(
-        JSON.stringify("Error retrieving user guilds"),
-      );
+      expect(response.body).toBe(JSON.stringify("Error retrieving user guilds"));
     });
 
     it("should return 500 if bot guilds fetch fails", async () => {
       vi.mocked(validateAuth).mockResolvedValue({ token: "test-token" });
       vi.mocked(isValidationSuccess).mockReturnValue(true);
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => [{ id: "guild1", name: "Guild 1" }],
-      });
+      vi.mocked(signedInUser).mockResolvedValue({ user: { id: "u" } as never, guilds: [{ id: "guild1" }] as never });
       mockRest.get.mockRejectedValueOnce(new Error("Bot API error"));
 
-      const response = await getGuildsHandler(
-        mockHttpRequest,
-        mockInvocationContext,
-      );
+      const response = await getGuildsHandler(mockHttpRequest, mockInvocationContext);
 
       expect(response.status).toBe(500);
-      expect(response.body).toBe(
-        JSON.stringify("Error retrieving guilds"),
-      );
+      expect(response.body).toBe(JSON.stringify("Error retrieving guilds"));
     });
   });
 });

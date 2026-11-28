@@ -12,6 +12,7 @@ import {
 import type { GuildQuizConfig } from "../quizConfig.interfaces.ts";
 import { type APIRole, Routes } from "discord-api-types/v10";
 import type { GuildRolesResponse } from "../../shared/api.interfaces.ts";
+import { guildQuizChannels } from "../util/guildChannels.ts";
 
 /**
  * Retrieves the guild quiz configuration for the authenticated guild.
@@ -94,14 +95,30 @@ export async function upsertGuildConfigHandler(
 
     requestBody.guildId = guildId;
 
-    // Quizmasters can change quiz settings, but only server managers decide who the quizmasters are.
+    // Quizmasters can change quiz settings, but only server managers decide who the quizmasters are, and which role
+    // the bot hands to winners: the bot gives that role away, so a quizmaster could otherwise win a staff role.
     const existing = await Config.guildQuizConfigStorage.getConfig(guildId, requestBody.scope);
-    if (!canManageGuild && requestBody.quizMasterRoleId !== existing?.quizMasterRoleId) {
+    if (
+      !canManageGuild &&
+      (requestBody.quizMasterRoleId !== existing?.quizMasterRoleId || requestBody.winnerRoleId !== existing?.winnerRoleId)
+    ) {
       return {
         status: 403,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify("Only server managers can change the quizmaster role"),
+        body: JSON.stringify("Only server managers can change the quizmaster and champion roles"),
       };
+    }
+
+    // A schedule may only post in this server's own channels.
+    if (requestBody.schedules && requestBody.schedules.length > 0) {
+      const channels = new Set((await guildQuizChannels(Config.rest, guildId)).map((channel) => channel.id));
+      if (requestBody.schedules.some((schedule) => !channels.has(schedule.channelId))) {
+        return {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify("Every schedule needs a text, voice or stage channel in this server"),
+        };
+      }
     }
 
     // The bot keeps track of who holds the winner role and when each schedule last ran; the web page does not send these.

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QuizImageStorage } from "../../src/util/quizImageStorage.ts";
+import { isAllowedImageSource, QuizImageStorage } from "../../src/util/quizImageStorage.ts";
+
+/** A Discord attachment link, one of the two places pictures may come from. */
+const IMAGE_URL = "https://cdn.discordapp.com/attachments/1/2/picture.png";
 import { fileTypeFromBuffer } from "file-type";
 import {
   BlobServiceClient,
@@ -161,7 +164,8 @@ describe("QuizImageStorage", () => {
 
       await expect(
         quizImageStorage.downloadAndValidateImageForDiscord(
-          "https://image-url.com",
+          IMAGE_URL,
+          "guild1",
           "question1",
           ImageType.Question,
         ),
@@ -194,12 +198,13 @@ describe("QuizImageStorage", () => {
       } as any);
 
       const url = await quizImageStorage.downloadAndValidateImageForDiscord(
-        "https://image-url.com",
+        IMAGE_URL,
+        "guild1",
         "question1",
         ImageType.Question,
       );
 
-      expect(url).toBe("mock-url");
+      expect(url).toBe("guild1/question1-QuestionImage");
     });
 
     it("should throw an error if image size exceeds Discord's limit during chunking", async () => {
@@ -223,7 +228,8 @@ describe("QuizImageStorage", () => {
 
       await expect(
         quizImageStorage.downloadAndValidateImageForDiscord(
-          "https://image-url.com",
+          IMAGE_URL,
+          "guild1",
           "question1",
           ImageType.Question,
         ),
@@ -238,8 +244,8 @@ describe("QuizImageStorage", () => {
       } as unknown as Response);
 
       await expect(
-        quizImageStorage.downloadAndValidateImageForDiscord("https://image-url.com", "question1", ImageType.Question),
-      ).rejects.toThrow("Unexpected data while downloading https://image-url.com");
+        quizImageStorage.downloadAndValidateImageForDiscord(IMAGE_URL, "guild1", "question1", ImageType.Question),
+      ).rejects.toThrow(`Unexpected data while downloading ${IMAGE_URL}`);
     });
 
     it("should download and validate an image", async () => {
@@ -261,12 +267,28 @@ describe("QuizImageStorage", () => {
       } as any);
 
       const url = await quizImageStorage.downloadAndValidateImageForDiscord(
-        "https://image-url.com",
+        IMAGE_URL,
+        "guild1",
         "question1",
         ImageType.Question,
       );
 
-      expect(url).toBe("mock-url");
+      // Stored under the guild, so another guild reusing the question ID cannot overwrite it.
+      expect(url).toBe("guild1/question1-QuestionImage");
+      const container = blobServiceClientMock.getContainerClient.mock.results.at(-1).value;
+      expect(container.getBlockBlobClient).toHaveBeenCalledWith("guild1/question1-QuestionImage.jpg");
+    });
+
+    it("refuses pictures from anywhere but an uploaded file or a Discord attachment", async () => {
+      global.fetch = vi.fn();
+      for (const url of ["https://example.com/a.png", "http://cdn.discordapp.com/a.png", "file:///etc/passwd", "not a url"]) {
+        await expect(
+          quizImageStorage.downloadAndValidateImageForDiscord(url, "guild1", "question1", ImageType.Question),
+        ).rejects.toThrow("Pictures must be uploaded from a file or attached in Discord.");
+      }
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(isAllowedImageSource("data:image/png;base64,AAAA")).toBe(true);
+      expect(isAllowedImageSource("https://media.discordapp.net/attachments/1/2/a.png")).toBe(true);
     });
 
     it("should throw an error if the image is too large", async () => {
@@ -285,7 +307,8 @@ describe("QuizImageStorage", () => {
 
       await expect(
         quizImageStorage.downloadAndValidateImageForDiscord(
-          "https://image-url.com",
+          IMAGE_URL,
+          "guild1",
           "question1",
           ImageType.Question,
         ),
@@ -313,7 +336,8 @@ describe("QuizImageStorage", () => {
 
       await expect(
         quizImageStorage.downloadAndValidateImageForDiscord(
-          "https://image-url.com",
+          IMAGE_URL,
+          "guild1",
           "question1",
           ImageType.Question,
         ),
@@ -329,7 +353,8 @@ describe("QuizImageStorage", () => {
 
       await expect(
         quizImageStorage.downloadAndValidateImageForDiscord(
-          "https://image-url.com",
+          IMAGE_URL,
+          "guild1",
           "question1",
           ImageType.Question,
         ),
@@ -347,13 +372,12 @@ describe("QuizImageStorage", () => {
 
       await expect(
         quizImageStorage.downloadAndValidateImageForDiscord(
-          "https://image-url.com",
+          IMAGE_URL,
+          "guild1",
           "question1",
           ImageType.Question,
         ),
-      ).rejects.toThrow(
-        "Unable to download the file from the URL https://image-url.com",
-      );
+      ).rejects.toThrow(`Unable to download the file from the URL ${IMAGE_URL}`);
     });
   });
 
@@ -406,23 +430,36 @@ describe("QuizImageStorage", () => {
     });
   });
 
-  describe("getQuestionImagePresignedUrl", () => {
-    it("should return a presigned URL for question image", async () => {
-      const url = await quizImageStorage.getQuestionImagePresignedUrl(
-        "question1",
-      );
+  describe("guild pictures", () => {
+    /** Points the blob client at a picture that exists under its guild, or only under its old name. */
+    const blobs = (scopedExists: boolean) => {
+      const getBlockBlobClient = vi.fn((name: string) => ({
+        url: `https://blob/${name}`,
+        exists: vi.fn().mockResolvedValue(scopedExists),
+      }));
+      blobServiceClientMock.getContainerClient.mockReturnValue({ getBlockBlobClient });
+      vi.mocked(generateBlobSASQueryParameters).mockReturnValue({ toString: () => "sas" } as never);
+      return getBlockBlobClient;
+    };
 
-      expect(url).toBe("mock-url?mock-sas-token");
+    it("signs a guild's own picture", async () => {
+      blobs(true);
+      expect(await quizImageStorage.getQuestionImagePresignedUrl("guild1", "question1")).toBe(
+        "https://blob/guild1/question1-QuestionImage.jpg?sas",
+      );
+      expect(await quizImageStorage.getExplanationImagePresignedUrl("guild1", "question1")).toBe(
+        "https://blob/guild1/question1-ExplanationImage.jpg?sas",
+      );
+      expect(await quizImageStorage.getAnswerImagePresignedUrl("guild1", "question1", "answer1")).toBe(
+        "https://blob/guild1/question1-answer1-AnswerImage.jpg?sas",
+      );
     });
-  });
 
-  describe("getExplanationImagePresignedUrl", () => {
-    it("should return a presigned URL for explanation image", async () => {
-      const url = await quizImageStorage.getExplanationImagePresignedUrl(
-        "question1",
+    it("finds a picture saved before pictures were kept per guild by its old name", async () => {
+      blobs(false);
+      expect(await quizImageStorage.getQuestionImagePresignedUrl("guild1", "question1")).toBe(
+        "https://blob/question1-QuestionImage.jpg?sas",
       );
-
-      expect(url).toBe("mock-url?mock-sas-token");
     });
   });
 
@@ -450,17 +487,6 @@ describe("QuizImageStorage", () => {
     });
   });
 
-  describe("getAnswerImagePresignedUrl", () => {
-    it("should return a presigned URL for answer image", async () => {
-      const url = await quizImageStorage.getAnswerImagePresignedUrl(
-        "question1",
-        "answer1",
-      );
-
-      expect(url).toBe("mock-url?mock-sas-token");
-    });
-  });
-
   describe("downloadAndValidateAnswerImage", () => {
     it("should download and validate an answer image", async () => {
       const mockImageBuffer = Buffer.from("mock-image-buffer");
@@ -482,12 +508,13 @@ describe("QuizImageStorage", () => {
       } as any);
 
       const url = await quizImageStorage.downloadAndValidateAnswerImage(
-        "https://image-url.com",
+        IMAGE_URL,
+        "guild1",
         "question1",
         "answer1",
       );
 
-      expect(url).toBe("mock-url");
+      expect(url).toBe("guild1/question1-answer1-AnswerImage");
     });
   });
 });

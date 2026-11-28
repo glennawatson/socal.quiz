@@ -54,6 +54,36 @@ describe("GuildStorage", () => {
     });
   });
 
+  describe("command registration", () => {
+    it("lists the guilds the bot has set up", async () => {
+      tableClientMock.listEntities = vi.fn(async function* () {
+        yield { rowKey: "g1" };
+        yield { rowKey: "g2" };
+      });
+      expect(await guildStorage.listRegisteredGuilds()).toEqual(["g1", "g2"]);
+      expect(tableClientMock.listEntities).toHaveBeenCalledWith({ queryOptions: { filter: "PartitionKey eq 'RegisteredGuilds'" } });
+    });
+
+    it("keeps the fingerprint of the commands last registered", async () => {
+      await guildStorage.setCommandVersion("v2");
+      expect(tableClientMock.upsertEntity).toHaveBeenCalledWith({ partitionKey: "Application", rowKey: "Commands", version: "v2" }, "Replace");
+
+      tableClientMock.getEntity.mockResolvedValueOnce({ version: "v2" });
+      expect(await guildStorage.getCommandVersion()).toBe("v2");
+      expect(tableClientMock.getEntity).toHaveBeenCalledWith("Application", "Commands");
+    });
+
+    it("has no fingerprint before the first registration, and passes other errors on", async () => {
+      tableClientMock.getEntity.mockRejectedValueOnce(new RestError("missing", { statusCode: 404 }));
+      expect(await guildStorage.getCommandVersion()).toBeUndefined();
+
+      tableClientMock.getEntity.mockRejectedValueOnce(new RestError("busy", { statusCode: 503 }));
+      await expect(guildStorage.getCommandVersion()).rejects.toThrow("busy");
+      tableClientMock.getEntity.mockRejectedValueOnce(new Error("offline"));
+      await expect(guildStorage.getCommandVersion()).rejects.toThrow("offline");
+    });
+  });
+
   describe("isGuildRegistered", () => {
     it("should return true if the guild is registered", async () => {
       tableClientMock.getEntity.mockResolvedValue({

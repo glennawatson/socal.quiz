@@ -40,4 +40,5 @@ export const RunDeferredInteraction: ActivityHandler = async (
 };
 
 df.app.orchestration("DeferredInteractionOrchestrator", DeferredInteractionOrchestrator);
-df.app.activity("RunDeferredInteraction", { handler: RunDeferredInteraction });
+// getClient only works when the Durable client input is registered on the function.
+df.app.activity("RunDeferredInteraction", { handler: RunDeferredInteraction, extraInputs: [df.input.durableClient()] });

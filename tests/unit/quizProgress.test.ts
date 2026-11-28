@@ -3,6 +3,7 @@ import {
   aliveCount,
   finishQuestion,
   finishRound,
+  finalStandings,
   isKnockoutDecided,
   keepFastestCorrect,
   liveStatus,
@@ -310,6 +311,38 @@ describe("edge cases", () => {
 
     startQuestion(quiz, typed);
     expect(recordAnswer(quiz, { userId: "u" }, 0)).toBe("ignored");
+  });
+
+  it("charges for a hint whose request arrived after the player's answer", () => {
+    const quiz = started();
+    recordAnswer(quiz, { userId: "u", selectedAnswerId: "a" }, 0);
+    expect(recordAnswer(quiz, { userId: "u", kind: "hint" }, 0)).toBe("hint");
+    expect(quiz.answers[0]!.hintUsed).toBe(true);
+  });
+
+  it("offers a 50:50 only for a choice question with four or more answers", () => {
+    const three: Question = { ...question, questionId: "three", answers: question.answers.slice(0, 3) };
+    const quiz = makeQuizState({ rounds: [{ name: "R", questions: [three, typed, question] }] });
+    startQuestion(quiz, three);
+    expect(liveStatus(quiz, "question").fiftyFiftyAnswerIds).toBeUndefined();
+    startQuestion(quiz, typed);
+    expect(liveStatus(quiz, "question").fiftyFiftyAnswerIds).toBeUndefined();
+    startQuestion(quiz, question);
+    expect(liveStatus(quiz, "question").fiftyFiftyAnswerIds).toEqual(["b", "c"]);
+  });
+
+  it("ranks the players still in ahead of everyone knocked out", () => {
+    const quiz = makeQuizState({ format: "lastStanding", totalScores: { out: 500, a: 100, b: 200 }, eliminated: ["out"] });
+    expect(finalStandings(quiz)).toEqual([
+      { userId: "b", score: 200, rank: 1 },
+      { userId: "a", score: 100, rank: 2 },
+      { userId: "out", score: 500, rank: 3 },
+    ]);
+    // With everyone knocked out, or nobody, the points decide.
+    expect(finalStandings(makeQuizState({ format: "threeLives", totalScores: { x: 1 }, eliminated: ["x"] }))[0]!.rank).toBe(1);
+    expect(finalStandings(makeQuizState({ format: "threeLives", totalScores: { x: 1 } }))[0]!.rank).toBe(1);
+    // A knocked-out player cannot be tied for first, since they could not answer a tie-breaker.
+    expect(tiedLeaders(makeQuizState({ format: "lastStanding", totalScores: { a: 5, out: 5 }, eliminated: ["out"] }))).toEqual([]);
   });
 
   it("keeps a player's fastest right answer across questions", () => {

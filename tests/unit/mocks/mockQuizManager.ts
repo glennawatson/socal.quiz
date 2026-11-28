@@ -13,6 +13,10 @@ export class MockQuizManager extends QuizManagerBase {
 
   public async stopQuiz(_guildId: string, _channelId: string): Promise<void> {}
 
+  public async isQuizRunning(_guildId: string, _channelId: string): Promise<boolean> {
+    return false;
+  }
+
   public async nextQuizQuestion(_guildId: string, _channelId: string): Promise<void> {}
 
   public async skipRound(_guildId: string, _channelId: string): Promise<void> {}

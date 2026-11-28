@@ -85,7 +85,9 @@ Quizmasters are members of a Discord role chosen with `/set_quizmaster_role` or 
 
 ## Bot permissions
 
-Invite the bot with the `bot` and `applications.commands` scopes. Set the application's Interactions Endpoint URL to the deployed `interactions` function, since the bot gets everything over HTTP and never opens a gateway connection.
+Invite the bot with the `bot` and `applications.commands` scopes. Set the application's Interactions Endpoint URL to the deployed `interactions` function, since the bot gets everything over HTTP and never opens a gateway connection. The slash commands are registered globally, so they appear in every server the bot joins; a timer re-registers them within ten minutes of a deployment that changes them.
+
+Pictures are stored per server. The bot only downloads pictures uploaded from a file on the website or attached in Discord.
 
 | Permission | Why |
 |---|---|
@@ -103,7 +105,7 @@ Commands with a bank name option support autocomplete.
 
 | Command | Who | Description |
 |---|---|---|
-| `/start_quiz` | Quizmaster | Start a game from a bank. Options: `mode` (automatic or manual), `format` (classic, last one standing, three lives or fastest finger), `questions` (play only these question numbers, such as `1,3,5-7`), `round` (play one round), `count` (play this many random questions), `tag` (only questions with this tag), `shuffle` |
+| `/start_quiz` | Quizmaster | Start a game from a bank. Options: `mode` (automatic or manual), `format` (classic, last one standing, three lives or fastest finger), `questions` (play only these question numbers, such as `1,3,5-7`), `round` (play one round), `count` (play this many random questions), `tag` (only questions with this tag), `shuffle`. A game already running in the channel must be stopped first; schedules skip a channel with a game in progress |
 | `/next_question` | Quizmaster | Close the current question early, or move on to the next question or round |
 | `/skip_round` | Quizmaster | End the current round now and show its scores |
 | `/extend_time` | Quizmaster | Give the open question more seconds |

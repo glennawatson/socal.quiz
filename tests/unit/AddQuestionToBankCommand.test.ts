@@ -86,14 +86,14 @@ describe("AddQuestionToBankCommand", () => {
   });
 
   describe("handleModalSubmit with the Label layout", () => {
-    const labelSubmission = (answers: string, uploadedUrl?: string) =>
+    const labelSubmission = (answers: string, uploadedUrl?: string, bankName = "Brand new") =>
       ({
         guild_id: "123",
         type: 5,
         data: {
           custom_id: "add_question_to_bank",
           components: [
-            ["bankname", "Brand new"],
+            ["bankname", bankName],
             ["questionText", "Capital of France?"],
             ["answers", answers],
             ["correctAnswerIndex", "2"],
@@ -116,6 +116,7 @@ describe("AddQuestionToBankCommand", () => {
       await addQuestionToBankCommand.handleModalSubmit(labelSubmission("Berlin\nParis\nRome", "https://cdn/p.png"));
 
       expect(spyGenerateAndAddQuestion).toHaveBeenCalledWith(
+        "123",
         "Capital of France?",
         [
           { answerId: "Berlinid", answer: "Berlin" },
@@ -140,6 +141,43 @@ describe("AddQuestionToBankCommand", () => {
         questions: [{ questionId: "q" }],
       });
       expect(response).toEqual(createEphemeralResponse("Added question to bank Brand new."));
+    });
+
+    it("gives a new question the server's default time", async () => {
+      const configStorage = { getEffectiveConfig: vi.fn().mockResolvedValue({ defaultQuestionShowTimeMs: 45000 }) };
+      const command = new AddQuestionToBankCommand(questionStorage, configStorage as never);
+
+      await command.handleModalSubmit(labelSubmission("Berlin\nParis"));
+
+      expect(configStorage.getEffectiveConfig).toHaveBeenCalledWith("123", "Brand new");
+      expect(vi.mocked(questionStorage.generateQuestion).mock.calls.at(-1)![4]).toBe(45000);
+    });
+
+    it("refuses a bank name that cannot be stored, before downloading the picture", async () => {
+      const response = await addQuestionToBankCommand.handleModalSubmit(labelSubmission("Berlin, Paris", undefined, "Film / TV"));
+      expect(JSON.stringify(response)).toContain("cannot contain");
+      expect(spyGenerateAndAddQuestion).not.toHaveBeenCalled();
+    });
+
+    it("adds the question again from a fresh read when someone else saved the bank first", async () => {
+      questionStorage.upsertQuestionBank = vi
+        .fn()
+        .mockRejectedValueOnce(new RestError("changed", { statusCode: 412 }))
+        .mockResolvedValue(undefined);
+      questionStorage.getQuestionBank = vi
+        .fn()
+        .mockResolvedValueOnce({ guildId: "123", name: "Brand new", questions: [], etag: "1" })
+        .mockResolvedValueOnce({ guildId: "123", name: "Brand new", questions: [{ questionId: "other" }], etag: "2" });
+      spyGenerateAndAddQuestion.mockResolvedValue({ questionId: "q" });
+
+      await addQuestionToBankCommand.handleModalSubmit(labelSubmission("Berlin, Paris"));
+
+      expect(vi.mocked(questionStorage.upsertQuestionBank).mock.calls.at(-1)![0]).toEqual({
+        guildId: "123",
+        name: "Brand new",
+        questions: [{ questionId: "other" }, { questionId: "q" }],
+        etag: "2",
+      });
     });
 
     it("passes on other storage errors", async () => {
@@ -187,6 +225,7 @@ describe("AddQuestionToBankCommand", () => {
         await addQuestionToBankCommand.handleModalSubmit(interaction);
 
       expect(spyGenerateAndAddQuestion).toHaveBeenCalledWith(
+        "123",
         "What is 2+2?",
         [
           { answerId: "2id", answer: "2" },

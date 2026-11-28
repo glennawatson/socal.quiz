@@ -1,6 +1,7 @@
 import { InvocationContext, HttpRequest, type HttpResponseInit, app } from "@azure/functions";
 import { Config } from "../util/config.ts";
 import { parse } from 'querystring';
+import { forgetSignIn } from "../util/authHelper.ts";
 
 /**
  * Initiates the Discord OAuth2 authorization flow.
@@ -65,14 +66,14 @@ export async function exchangeToken(req: HttpRequest, context: InvocationContext
       redirect_uri: parsedBody.redirect_uri as string
     };
 
-    if (!params.code || !params.redirect_uri) {
+    // The relay adds the client secret, so it must insist on PKCE itself: without the verifier, a stolen
+    // authorization code could be exchanged here by anyone.
+    const codeVerifier = parsedBody.code_verifier;
+    if (!params.code || !params.redirect_uri || typeof codeVerifier !== "string" || codeVerifier === "") {
       context.error("OAuth Token Callback: Missing required parameters for authorization_code");
-      return createHttpResponse(400, { error: 'code and redirect_uri are required in the request body' }, req);
+      return createHttpResponse(400, { error: 'code, redirect_uri and code_verifier are required in the request body' }, req);
     }
-
-    if (parsedBody.code_verifier) {
-      params.code_verifier = parsedBody.code_verifier as string;
-    }
+    params.code_verifier = codeVerifier;
 
     if (parsedBody.state) {
       params.state = parsedBody.state as string;
@@ -157,6 +158,7 @@ export async function revokeToken(req: HttpRequest, context: InvocationContext):
 
   try {
     await oauth2Relay.revokeToken(token);
+    forgetSignIn(token);
     return createHttpResponse(200, { message: 'Token revoked successfully' }, req);
   } catch (error) {
     context.error(`Token revocation failed: ${String(error)}`);

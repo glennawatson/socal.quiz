@@ -67,8 +67,11 @@ export function applyCorrection(quiz: QuizState, correction: PlayerCorrection): 
     case CorrectionKind.Remove: {
       const { [userId]: _total, ...totals } = quiz.totalScores;
       const { [userId]: _round, ...round } = quiz.roundScores;
+      // Off their team too, or they would drag its average down with no points.
+      const { [userId]: _team, ...teams } = quiz.teams;
       quiz.totalScores = totals;
       quiz.roundScores = round;
+      quiz.teams = teams;
       quiz.players = quiz.players.filter((id) => id !== userId);
       quiz.answers = quiz.answers.filter((answer) => answer.userId !== userId);
       quiz.answeredUsersForQuestion = quiz.answeredUsersForQuestion.filter((id) => id !== userId);

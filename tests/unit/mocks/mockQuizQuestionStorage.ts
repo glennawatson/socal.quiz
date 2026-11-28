@@ -21,6 +21,7 @@ export class MockQuizQuestionStorage implements IQuestionStorage {
   }
 
   async generateQuestion(
+    _guildId: string,
     questionText: string,
     answers: Answer[],
     correctAnswerId: string,
@@ -52,7 +53,7 @@ export class MockQuizQuestionStorage implements IQuestionStorage {
     // Mock implementation
   }
 
-  async storeQuestionImage(_imageUrl: string, _questionId: string, _imageType: ImageType): Promise<void> {
+  async storeQuestionImage(_imageUrl: string, _guildId: string, _questionId: string, _imageType: ImageType): Promise<void> {
     // Mock implementation
   }
 }

@@ -22,6 +22,8 @@ import type { Question } from "../../question.interfaces.ts";
 import type { Answer } from "../../answer.interfaces.ts";
 import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.ts";
 import { ImageType } from "../../util/IQuestionStorage.interfaces.ts";
+import { withBankRetry } from "../../util/questionStorage.ts";
+import { createHash } from "node:crypto";
 
 /** Discord shows at most this many answer buttons, so a question keeps at most this many answers. */
 const MaxAnswers = 6;
@@ -168,8 +170,11 @@ export class EditQuestionCommand implements IModalHandlerCommand {
    */
   private buildModal(bankName: string, question: Question): ModalBuilder {
     const correctNumber = question.answers.findIndex((a) => a.answerId === question.correctAnswerId) + 1;
+    // Discord allows 100 characters for the ID; a bank name too long to fit goes in as a short hash instead.
+    const full = `${this.name}_${question.questionId}_${bankName}`;
+    const customId = full.length <= MaxCustomId ? full : `${this.name}_${question.questionId}_${BankHashMark}${bankHash(bankName)}`;
     return new ModalBuilder()
-      .setCustomId(`${this.name}_${question.questionId}_${bankName}`.slice(0, 100))
+      .setCustomId(customId)
       .setTitle("Edit Question")
       .addLabelComponents(
         createLabeledTextInput(EditQuestionCommand.componentIds.questionText, "Question", TextInputStyle.Paragraph, {
@@ -218,7 +223,7 @@ export class EditQuestionCommand implements IModalHandlerCommand {
       return createEphemeralResponse("This edit form is missing its question. Run /edit_question again.");
     }
     const questionId = suffix.slice(0, separator);
-    const bankName = suffix.slice(separator + 1);
+    const bankRef = suffix.slice(separator + 1);
 
     const components = interaction.data.components;
     const questionText = getComponentValue(components, EditQuestionCommand.componentIds.questionText)?.trim();
@@ -240,40 +245,65 @@ export class EditQuestionCommand implements IModalHandlerCommand {
     }
 
     try {
-      const bank = await this.questionStorage.getQuestionBank(guildId, bankName);
-      const index = bank.questions.findIndex((q) => q.questionId === questionId);
-      const existing = bank.questions[index];
-      if (!existing) {
-        return createEphemeralResponse(`That question is no longer in bank ${bankName}.`);
+      const bankName = bankRef.startsWith(BankHashMark)
+        ? (await this.questionStorage.getQuestionBankNames(guildId)).find((name) => bankHash(name) === bankRef.slice(1))
+        : bankRef;
+      if (bankName === undefined) {
+        return createEphemeralResponse("That question's bank no longer exists.");
       }
-
-      const answers: Answer[] = await Promise.all(
-        answerTexts.map(async (text, i) => {
-          const kept = existing.answers[i];
-          return kept ? { ...kept, answer: text } : await this.questionStorage.generateAnswer(text);
-        }),
-      );
 
       const imageUrl = getUploadedFileUrl(interaction.data, EditQuestionCommand.componentIds.image);
       if (imageUrl) {
-        await this.questionStorage.storeQuestionImage(imageUrl, questionId, ImageType.Question);
+        await this.questionStorage.storeQuestionImage(imageUrl, guildId, questionId, ImageType.Question);
       }
-
       const explanation = getComponentValue(components, EditQuestionCommand.componentIds.explanation)?.trim();
-      bank.questions[index] = {
-        ...existing,
-        question: questionText,
-        answers,
-        // The number was checked against the answers above.
-        correctAnswerId: (answers[correctNumber - 1] as Answer).answerId,
-        explanation: explanation === "" ? undefined : explanation,
-        imagePartitionKey: imageUrl ? `${questionId}-question` : existing.imagePartitionKey,
-      };
 
-      await this.questionStorage.upsertQuestionBank(bank);
-      return createEphemeralResponse(`Updated question ${index + 1} in bank ${bankName}.`);
+      // Read, change and save again if someone else saved the bank in between.
+      return await withBankRetry(async () => {
+        const bank = await this.questionStorage.getQuestionBank(guildId, bankName);
+        const index = bank.questions.findIndex((q) => q.questionId === questionId);
+        const existing = bank.questions[index];
+        if (!existing) {
+          return createEphemeralResponse(`That question is no longer in bank ${bankName}.`);
+        }
+
+        const answers: Answer[] = await Promise.all(
+          answerTexts.map(async (text, i) => {
+            const kept = existing.answers[i];
+            return kept ? { ...kept, answer: text } : await this.questionStorage.generateAnswer(text);
+          }),
+        );
+        bank.questions[index] = {
+          ...existing,
+          question: questionText,
+          answers,
+          // The number was checked against the answers above.
+          correctAnswerId: (answers[correctNumber - 1] as Answer).answerId,
+          explanation: explanation === "" ? undefined : explanation,
+          imagePartitionKey: imageUrl ? `${questionId}-question` : existing.imagePartitionKey,
+        };
+
+        await this.questionStorage.upsertQuestionBank(bank);
+        return createEphemeralResponse(`Updated question ${index + 1} in bank ${bankName}.`);
+      });
     } catch (error) {
       return generateErrorResponse(error as Error);
     }
   }
+}
+
+/** Discord allows custom IDs of up to 100 characters. */
+const MaxCustomId = 100;
+
+/** Marks a bank given by its hash in the form's ID; bank names cannot contain it. */
+const BankHashMark = "#";
+
+/**
+ * Shortens a bank name to a hash that fits in a form's ID.
+ *
+ * @param bankName - The bank name.
+ * @returns The first 16 hex digits of its SHA-256.
+ */
+export function bankHash(bankName: string): string {
+  return createHash("sha256").update(bankName).digest("hex").slice(0, 16);
 }

@@ -15,6 +15,7 @@ import {
 } from "../../util/interactionHelpers.ts";
 
 import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.ts";
+import { withBankRetry } from "../../util/questionStorage.ts";
 
 /** Handles the /delete_question_from_bank slash command to remove a single question from a bank. */
 export class DeleteQuestionFromBankCommand implements IDiscordCommand {
@@ -79,13 +80,11 @@ export class DeleteQuestionFromBankCommand implements IDiscordCommand {
         return generateOptionMissingErrorResponse("questionid");
       }
 
-      const questionBank = await this.questionStorage.getQuestionBank(guildId, bankName);
-
-      // Deletes the matching question from the array
-      questionBank.questions = questionBank.questions.filter(q => q.questionId !== questionId);
-
-      // Upsert the updated question bank
-      await this.questionStorage.upsertQuestionBank(questionBank);
+      await withBankRetry(async () => {
+        const questionBank = await this.questionStorage.getQuestionBank(guildId, bankName);
+        questionBank.questions = questionBank.questions.filter((q) => q.questionId !== questionId);
+        await this.questionStorage.upsertQuestionBank(questionBank);
+      });
 
       return createEphemeralResponse(
         `Deleted question: ${questionId} from ${bankName}`,

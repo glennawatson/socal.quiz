@@ -58,7 +58,18 @@ const context = { error: vi.fn() } as unknown as InvocationContext;
 const parse = (body: unknown) => JSON.parse(String(body));
 
 describe("quizLiveHttpTriggers", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // The guild's own channels; a start must name one of them.
+    vi.mocked(Config.rest.get).mockResolvedValue([{ id: "c", type: 0, name: "quiz", position: 0 }]);
+  });
+
+  it("refuses to start a quiz in a channel that is not in the quizmaster's server", async () => {
+    const response = await startLiveQuizHandler(request({}, { channelId: "someone-elses", bankName: "B" }), context);
+    expect(response.status).toBe(403);
+    expect(Config.rest.get).toHaveBeenCalledWith(Routes.guildChannels("g"));
+    expect(manager.startQuiz).not.toHaveBeenCalled();
+  });
 
   it.each([
     ["getLiveQuiz", getLiveQuizHandler],

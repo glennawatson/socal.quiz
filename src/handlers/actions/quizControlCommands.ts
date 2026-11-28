@@ -9,18 +9,27 @@ import {
 } from "../../util/interactionHelpers.ts";
 import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.ts";
 import type { QuizManagerBase } from "../quizManagerBase.ts";
+import type { LiveStatus } from "../quizProgress.ts";
+
+/** The reply when a control for an open question is used while none is open. */
+const NoOpenQuestion = "No question is open in this channel right now.";
 
 /**
- * Runs a quizmaster control on the quiz in the command's channel.
+ * Runs a quizmaster control on the quiz in the command's channel, if the quiz is in the phase the control is for.
+ * Sending it at another moment would do nothing now, so the quizmaster is told instead.
  *
  * @param factory - The factory manager for quiz instances.
  * @param interaction - The command interaction.
+ * @param phase - The phase the control works in.
+ * @param notNow - What to tell the quizmaster when the quiz is not in that phase.
  * @param action - What to do with the channel's quiz.
  * @returns The private confirmation, or an error.
  */
 async function controlQuiz(
   factory: QuizManagerFactoryManager,
   interaction: APIChatInputApplicationCommandInteraction,
+  phase: LiveStatus["phase"],
+  notNow: string,
   action: (manager: QuizManagerBase, guildId: string, channelId: string) => Promise<string>,
 ): Promise<APIInteractionResponse> {
   try {
@@ -30,6 +39,10 @@ async function controlQuiz(
     }
 
     const manager = await factory.getQuizManager(guildId);
+    const status = await manager.getLiveStatus(guildId, interaction.channel.id);
+    if (status?.phase !== phase) {
+      return createEphemeralResponse(notNow);
+    }
     return createEphemeralResponse(await action(manager, guildId, interaction.channel.id));
   } catch (error) {
     return generateErrorResponse(error as Error);
@@ -76,7 +89,7 @@ export class ExtendTimeCommand implements IDiscordCommand {
    */
   public async execute(interaction: APIChatInputApplicationCommandInteraction): Promise<APIInteractionResponse> {
     const seconds = getIntegerOptionValue(interaction.data.options, "seconds") ?? 10;
-    return await controlQuiz(this.factory, interaction, async (manager, guildId, channelId) => {
+    return await controlQuiz(this.factory, interaction, "question", NoOpenQuestion, async (manager, guildId, channelId) => {
       await manager.extendTime(guildId, channelId, seconds);
       return `Added ${seconds} seconds to the question.`;
     });
@@ -112,7 +125,7 @@ export class PauseQuizCommand implements IDiscordCommand {
    * @returns A private confirmation.
    */
   public async execute(interaction: APIChatInputApplicationCommandInteraction): Promise<APIInteractionResponse> {
-    return await controlQuiz(this.factory, interaction, async (manager, guildId, channelId) => {
+    return await controlQuiz(this.factory, interaction, "question", NoOpenQuestion, async (manager, guildId, channelId) => {
       await manager.pauseQuiz(guildId, channelId);
       return "Paused. Use /resume_quiz to carry on.";
     });
@@ -148,7 +161,7 @@ export class ResumeQuizCommand implements IDiscordCommand {
    * @returns A private confirmation.
    */
   public async execute(interaction: APIChatInputApplicationCommandInteraction): Promise<APIInteractionResponse> {
-    return await controlQuiz(this.factory, interaction, async (manager, guildId, channelId) => {
+    return await controlQuiz(this.factory, interaction, "paused", "The quiz here is not paused.", async (manager, guildId, channelId) => {
       await manager.resumeQuiz(guildId, channelId);
       return "Resumed.";
     });

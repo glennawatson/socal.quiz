@@ -10,4 +10,9 @@ export interface QuestionBank {
   guildId: string;
   /** The ordered list of questions in this bank. */
   questions: Question[];
+  /**
+   * The stored version this copy was read from. Saving with it fails if the bank changed in the meantime, so a save
+   * from the website and an edit from Discord cannot silently overwrite each other. Unset for a new bank.
+   */
+  etag?: string | undefined;
 }

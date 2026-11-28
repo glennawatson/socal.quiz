@@ -17,6 +17,7 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { downloadText, questionsToCsv, questionsToJson } from "@/lib/transfer";
 import type { GuildQuizConfig, QuizRoundConfig } from "@shared/index";
+import { defaultQuizConfig } from "@shared/index";
 import {
   useDeleteQuestionBank,
   useGuildConfig,
@@ -56,6 +57,7 @@ export function EditQuestionBankPage() {
 
   const { data: savedBank, isLoading, isFetching: bankFetching, error } = useQuestionBank(guildId, isNew ? "" : routeName);
   const { data: savedConfig, isFetching: configFetching } = useGuildConfig(guildId, isNew ? "" : routeName);
+  const { data: guildConfig } = useGuildConfig(guildId, "default");
   const upsertBank = useUpsertQuestionBank(guildId);
   const upsertConfig = useUpsertGuildConfig(guildId);
   const deleteBank = useDeleteQuestionBank(guildId);
@@ -109,7 +111,12 @@ export function EditQuestionBankPage() {
   const problemCount = questions.filter((q) => questionIssues(q).length > 0).length;
   const knownTags = useMemo(() => bankTags(questions).map((t) => t.tag), [questions]);
   const fileStem = (name.trim() || "questions").replace(/[^\w-]+/g, "-").toLowerCase();
-  const lastTime = questions.at(-1)?.questionShowTimeMs ?? 20000;
+  // A new question copies the last one's time, or takes the bank's or server's default question time.
+  const lastTime =
+    questions.at(-1)?.questionShowTimeMs ??
+    savedConfig?.defaultQuestionShowTimeMs ??
+    guildConfig?.defaultQuestionShowTimeMs ??
+    defaultQuizConfig.defaultQuestionShowTimeMs;
 
   const updateQuestion = useCallback((updated: DraftQuestion) => {
     setQuestions((all) => all.map((q) => (q.questionId === updated.questionId ? updated : q)));
@@ -173,7 +180,15 @@ export function EditQuestionBankPage() {
     const config: GuildQuizConfig = { ...savedConfig, guildId, scope: bankName, rounds: cleanRounds };
 
     try {
-      await upsertBank.mutateAsync({ guildId, name: bankName, questions: questions.map(toRequestQuestion) });
+      const renaming = isNew || bankName !== routeName;
+      await upsertBank.mutateAsync({
+        guildId,
+        name: bankName,
+        questions: questions.map(toRequestQuestion),
+        // Saving with the loaded version fails if the bank changed meanwhile, such as from Discord. A new or renamed
+        // bank has no version yet.
+        etag: renaming ? undefined : savedBank?.etag,
+      });
       await upsertConfig.mutateAsync(config);
       const renamed = !isNew && bankName !== routeName;
       if (renamed) {
@@ -194,7 +209,7 @@ export function EditQuestionBankPage() {
     } catch (e) {
       toast.error("Couldn't save the bank", { description: e instanceof Error ? e.message : String(e) });
     }
-  }, [name, questions, rounds, savedConfig, guildId, isNew, routeName, current, upsertBank, upsertConfig, deleteBank, navigate]);
+  }, [name, questions, rounds, savedConfig, savedBank, guildId, isNew, routeName, current, upsertBank, upsertConfig, deleteBank, navigate]);
 
   // Keyboard shortcuts: Ctrl/Cmd+S saves; Alt+N adds; Alt+Up/Down moves between questions; Alt+D duplicates.
   useEffect(() => {

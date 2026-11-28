@@ -15,12 +15,14 @@ const COLUMNS = 2;
  * the final composite as a JPEG buffer.
  *
  * @param answers - The full list of answers for the question (only those with `imagePartitionKey` are included).
+ * @param guildId - The guild the question belongs to.
  * @param questionId - The ID of the question these answers belong to.
  * @param imageStorage - The image storage client used to generate presigned URLs.
  * @returns A JPEG buffer containing the composed answer grid image.
  */
 export async function composeAnswerGrid(
   answers: Answer[],
+  guildId: string,
   questionId: string,
   imageStorage: QuizImageStorage,
 ): Promise<Buffer> {
@@ -35,18 +37,11 @@ export async function composeAnswerGrid(
 
   const composites: OverlayOptions[] = [];
 
-  for (let i = 0; i < answersWithImages.length; i++) {
-    const answer = answersWithImages[i];
-    /* v8 ignore next -- array is pre-filtered so index access is always defined */
-    if (!answer) continue;
-
+  for (const [i, answer] of answersWithImages.entries()) {
     const answerIndex = answers.indexOf(answer);
     const label = String.fromCharCode(65 + answerIndex);
 
-    const imageUrl = await imageStorage.getAnswerImagePresignedUrl(
-      questionId,
-      answer.answerId,
-    );
+    const imageUrl = await imageStorage.getAnswerImagePresignedUrl(guildId, questionId, answer.answerId);
 
     const response = await fetch(imageUrl);
     if (!response.ok) {

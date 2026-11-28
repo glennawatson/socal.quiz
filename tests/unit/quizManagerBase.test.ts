@@ -14,6 +14,8 @@ import { type QuizState } from "../../src/handlers/quizState.interfaces.ts";
 import { type Question } from "../../src/question.interfaces.ts";
 import { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.ts";
 import { defaultQuizConfig } from "../../shared/quizConfig.interfaces.ts";
+import { Temporal } from "temporal-polyfill";
+import { quizStarted } from "../../src/handlers/quizManagerBase.ts";
 import type { AnswerEvent } from "../../src/handlers/answerEvent.interfaces.ts";
 import type { LiveStatus } from "../../src/handlers/quizProgress.ts";
 
@@ -24,6 +26,10 @@ class QuizManagerBaseImpl extends QuizManagerBase {
 
   public async runQuiz(_quiz: QuizState): Promise<void> {}
   public async stopQuiz(_guildId: string, _channelId: string): Promise<void> {}
+  public runningQuiz = false;
+  public async isQuizRunning(_guildId: string, _channelId: string): Promise<boolean> {
+    return this.runningQuiz;
+  }
   public async nextQuizQuestion(_guildId: string, _channelId: string): Promise<void> {}
   public async skipRound(_guildId: string, _channelId: string): Promise<void> {}
   public async extendTime(_guildId: string, _channelId: string, _seconds: number): Promise<void> {}
@@ -239,14 +245,32 @@ describe("QuizManagerBase", () => {
       expect(response).toEqual(createEphemeralResponse("There are invalid questions with IDs: q1"));
     });
 
-    it("should stop any quiz in the channel and run a new one with fresh scores", async () => {
+    it("refuses to start over a game already running in the channel", async () => {
+      quizManagerBase.runningQuiz = true;
       const stopQuizSpy = vi.spyOn(quizManagerBase, "stopQuiz");
+      const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
+
+      const response = await quizManagerBase.startQuizInternal(settings([{ name: "Bank", questions: [createQuestion("q1")] }]));
+
+      expect(response).toEqual(createEphemeralResponse("A quiz is already running in this channel. Stop it with /stop_quiz first."));
+      expect(quizStarted(response)).toBe(false);
+      expect(stopQuizSpy).not.toHaveBeenCalled();
+      expect(runQuizSpy).not.toHaveBeenCalled();
+    });
+
+    it("tells a successful start from a refused one", () => {
+      expect(quizStarted(createEphemeralResponse("Quiz started with 1 round"))).toBe(true);
+      expect(quizStarted(createEphemeralResponse("No questions"))).toBe(false);
+      expect(quizStarted({ type: 5 } as never)).toBe(false);
+      expect(quizStarted({ type: 4, data: {} } as never)).toBe(false);
+    });
+
+    it("should run a new quiz with fresh scores", async () => {
       const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
       const rounds = [{ name: "Bank", questions: [createQuestion("q1")] }];
 
       const response = await quizManagerBase.startQuizInternal(settings(rounds));
 
-      expect(stopQuizSpy).toHaveBeenCalledWith("guild123", "channel123");
       const quiz = startedQuiz(runQuizSpy);
       expect(quiz).toMatchObject({
         guildId: "guild123",
@@ -282,6 +306,35 @@ describe("QuizManagerBase", () => {
   });
 
   describe("handlePlayerInteraction", () => {
+    // Answers are only passed on while their question is open.
+    beforeEach(() => {
+      quizManagerBase.live = liveStatus();
+    });
+
+    it("tells a player whose answer came after the question closed, or after the game ended", async () => {
+      quizManagerBase.live = liveStatus({ phase: "between" });
+      expect(await quizManagerBase.handlePlayerInteraction(button("answer_q1_a1"))).toEqual(
+        createEphemeralResponse("There's no question open right now."),
+      );
+      quizManagerBase.live = liveStatus({ questionId: "q2" });
+      expect(await quizManagerBase.handlePlayerInteraction(button("answer_q1_a1"))).toEqual(
+        createEphemeralResponse("There's no question open right now."),
+      );
+      quizManagerBase.live = undefined;
+      expect(await quizManagerBase.handlePlayerInteraction(button("answer_q1_a1"))).toEqual(
+        createEphemeralResponse("There's no question open right now."),
+      );
+      expect(quizManagerBase.raised).toHaveLength(0);
+    });
+
+    it("times an answer from when the player pressed, read from the interaction's ID", async () => {
+      // A snowflake's top bits count milliseconds from the start of 2015.
+      const pressedAt = Temporal.Instant.from("2026-11-28T12:00:00Z").epochMilliseconds;
+      const id = ((BigInt(pressedAt) - 1_420_070_400_000n) << 22n).toString();
+      await quizManagerBase.handlePlayerInteraction(button("answer_q1_a1", { id }));
+      expect(quizManagerBase.raised[0]!.answeredAtMs).toBe(pressedAt);
+    });
+
     it("needs a server channel and member", async () => {
       expect(await quizManagerBase.handlePlayerInteraction(button("answer_q1_a1", { guild_id: undefined }))).toEqual(
         createEphemeralResponse("This only works in a server channel."),
@@ -318,7 +371,9 @@ describe("QuizManagerBase", () => {
     it("marks a wager and replies in the player's language", async () => {
       const response = await quizManagerBase.handlePlayerInteraction(button("answer_q1_a1_b", { locale: "es-ES" }));
       expect(quizManagerBase.raised[0]!.boosted).toBe(true);
-      expect(response).toEqual(createEphemeralResponse("🔥 ¡Apuesta hecha! Tu respuesta está registrada."));
+      expect(response).toEqual(
+        createEphemeralResponse("🔥 ¡Apuesta hecha! Tu respuesta está registrada. Solo cuenta tu primera respuesta a cada pregunta."),
+      );
     });
 
     it("says so when no quiz received the answer", async () => {

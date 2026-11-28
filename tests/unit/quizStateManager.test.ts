@@ -26,7 +26,11 @@ import {
 import { QuizImageStorage } from "../../src/util/quizImageStorage.ts";
 import { makeQuizState } from "../helpers/quizStateFactory.ts";
 
-vi.mock("../../src/util/quizImageStorage.ts");
+vi.mock("../../src/util/quizImageStorage.ts", async (importOriginal) => {
+  // Only the storage class is replaced; the blob naming stays real.
+  const actual = await importOriginal<typeof import("../../src/util/quizImageStorage.ts")>();
+  return { ...actual, QuizImageStorage: vi.fn() };
+});
 vi.mock("../../src/util/answerImageComposer.ts", () => ({
   composeAnswerGrid: vi.fn(),
 }));
@@ -216,9 +220,10 @@ describe("quizStateManager", () => {
 
       const posted = await postQuestion(rest, imageStorage, quiz, withAnswerImages, 1);
 
-      expect(composeAnswerGrid).toHaveBeenCalledWith(withAnswerImages.answers, "questionId", imageStorage);
-      expect(imageStorage.uploadImageBuffer).toHaveBeenCalledWith(gridBuffer, "AnswerImage", "questionId-answer-grid.jpg");
-      expect(imageStorage.getPresignedUrl).toHaveBeenCalledWith("AnswerImage", "questionId-answer-grid");
+      expect(composeAnswerGrid).toHaveBeenCalledWith(withAnswerImages.answers, "guild123", "questionId", imageStorage);
+      // The grid is stored under the guild too, so another guild's game cannot overwrite it.
+      expect(imageStorage.uploadImageBuffer).toHaveBeenCalledWith(gridBuffer, "AnswerImage", "guild123/questionId-answer-grid.jpg");
+      expect(imageStorage.getPresignedUrl).toHaveBeenCalledWith("AnswerImage", "guild123/questionId-answer-grid");
       expect(posted.imageUrl).toBe("https://example.com/grid.jpg");
     });
 

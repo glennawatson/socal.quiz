@@ -47,7 +47,9 @@ describe("DiscordBotService", () => {
     quizManager = new QuizManagerFactoryManager(() => new MockQuizManager());
 
     commandManager = {
-      registerDefaultCommands: vi.fn(),
+      registerGlobalCommands: vi.fn(),
+      clearGuildCommands: vi.fn(),
+      commandVersion: vi.fn(),
       handleInteraction: vi.fn(),
     } as any as CommandManager;
 
@@ -70,15 +72,7 @@ describe("DiscordBotService", () => {
     vi.resetAllMocks();
   });
 
-  it("should register default commands and mark guild as registered when starting", async () => {
-    await service.start("guildId");
-    expect(commandManager.registerDefaultCommands).toHaveBeenCalledWith(
-      "guildId",
-    );
-    expect(guildStorage.markGuildAsRegistered).toHaveBeenCalledWith("guildId");
-  });
-
-  it("should handle interaction within a guild", async () => {
+  it("sets a guild up on its first interaction without registering commands there", async () => {
     const interaction = {
       guild_id: "guildId",
       type: InteractionType.MessageComponent,
@@ -92,9 +86,36 @@ describe("DiscordBotService", () => {
     await service.handleInteraction(interaction);
 
     expect(guildStorage.isGuildRegistered).toHaveBeenCalledWith("guildId");
-    expect(commandManager.registerDefaultCommands).toHaveBeenCalledWith(
-      "guildId",
-    );
+    expect(guildStorage.markGuildAsRegistered).toHaveBeenCalledWith("guildId");
+    expect(commandManager.registerGlobalCommands).not.toHaveBeenCalled();
+  });
+
+  describe("syncCommands", () => {
+    beforeEach(() => {
+      commandManager.commandVersion = vi.fn().mockReturnValue("v2");
+      guildStorage.listRegisteredGuilds = vi.fn().mockResolvedValue(["g1", "gone"]);
+      guildStorage.setCommandVersion = vi.fn();
+    });
+
+    it("registers the commands globally when they changed, and clears every server's old copies", async () => {
+      guildStorage.getCommandVersion = vi.fn().mockResolvedValue("v1");
+      vi.mocked(commandManager.clearGuildCommands).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Missing Access"));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      expect(await service.syncCommands()).toBe(true);
+
+      expect(commandManager.registerGlobalCommands).toHaveBeenCalled();
+      expect(vi.mocked(commandManager.clearGuildCommands).mock.calls).toEqual([["g1"], ["gone"]]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("guild gone"));
+      expect(guildStorage.setCommandVersion).toHaveBeenCalledWith("v2");
+      warn.mockRestore();
+    });
+
+    it("does nothing when Discord already has these commands", async () => {
+      guildStorage.getCommandVersion = vi.fn().mockResolvedValue("v2");
+      expect(await service.syncCommands()).toBe(false);
+      expect(commandManager.registerGlobalCommands).not.toHaveBeenCalled();
+    });
   });
 
   it("sends the buttons and form of a live question to the quiz manager", () => {

@@ -35,6 +35,7 @@ export interface IQuestionStorage {
   /**
    * Generates a new question object.
    *
+   * @param guildId - The guild the question belongs to, which its pictures are stored under.
    * @param questionText - The text of the question.
    * @param answers - An array of possible answers.
    * @param correctAnswerId - The ID of the correct answer.
@@ -45,6 +46,7 @@ export interface IQuestionStorage {
    * @returns A promise that resolves to the generated Question object.
    */
   generateQuestion(
+    guildId: string,
     questionText: string,
     answers: Answer[],
     correctAnswerId: string,
@@ -74,11 +76,12 @@ export interface IQuestionStorage {
    * Downloads an image, checks it is one Discord can show, and stores it for a question.
    *
    * @param imageUrl - Where to download the image from, such as a Discord attachment URL.
+   * @param guildId - The guild the question belongs to.
    * @param questionId - The question the image belongs to.
    * @param imageType - Whether the image goes with the question or its explanation.
    * @returns A promise that resolves when the image is stored.
    */
-  storeQuestionImage(imageUrl: string, questionId: string, imageType: ImageType): Promise<void>;
+  storeQuestionImage(imageUrl: string, guildId: string, questionId: string, imageType: ImageType): Promise<void>;
 }
 
 /**

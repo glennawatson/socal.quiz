@@ -289,9 +289,39 @@ describe("guildConfigHttpTriggers", () => {
       );
     });
 
+    it("stops a quizmaster without manage rights from changing the champion role, which the bot hands out", async () => {
+      validateAuthMock.mockResolvedValue({ userId: "user-1", guildId: "guild-1", canManageGuild: false });
+      isErrorResponseMock.mockReturnValue(false);
+      mockGuildQuizConfigStorage.getConfig.mockResolvedValue({ guildId: "guild-1", scope: "default", winnerRoleId: "champ" });
+
+      const body = JSON.stringify({ guildId: "guild-1", scope: "default", winnerRoleId: "moderators" });
+      const response = await upsertGuildConfigHandler(createMockHttpRequest({ method: "PUT", body }), createMockContext());
+
+      expect(response.status).toBe(403);
+      expect(response.body).toBe(JSON.stringify("Only server managers can change the quizmaster and champion roles"));
+      expect(mockGuildQuizConfigStorage.upsertConfig).not.toHaveBeenCalled();
+    });
+
+    it("refuses a schedule for a channel outside this server", async () => {
+      validateAuthMock.mockResolvedValue({ userId: "user-1", guildId: "guild-1", canManageGuild: true });
+      isErrorResponseMock.mockReturnValue(false);
+      (Config as any).rest = { get: vi.fn().mockResolvedValue([{ id: "c", type: 0, name: "quiz", position: 0 }]) };
+
+      const body = JSON.stringify({
+        scope: "default",
+        schedules: [{ scheduleId: "s", bankName: "B", channelId: "elsewhere", daysOfWeek: [1], timeUtc: "10:00" }],
+      });
+      const response = await upsertGuildConfigHandler(createMockHttpRequest({ method: "PUT", body }), createMockContext());
+
+      expect(response.status).toBe(400);
+      expect((Config as any).rest.get).toHaveBeenCalledWith("/guilds/guild-1/channels");
+      expect(mockGuildQuizConfigStorage.upsertConfig).not.toHaveBeenCalled();
+    });
+
     it("keeps what the bot tracks: the current winners and when each schedule last ran", async () => {
       validateAuthMock.mockResolvedValue({ userId: "user-1", guildId: "guild-1", canManageGuild: true });
       isErrorResponseMock.mockReturnValue(false);
+      (Config as any).rest = { get: vi.fn().mockResolvedValue([{ id: "c", type: 0, name: "quiz", position: 0 }]) };
       mockGuildQuizConfigStorage.getConfig.mockResolvedValue({
         guildId: "guild-1",
         scope: "default",

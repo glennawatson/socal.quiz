@@ -96,25 +96,52 @@ describe("DurableQuizManager", () => {
   });
 
   describe("stopQuiz", () => {
-    it("should return if instanceId is missing", async () => {
-      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      await durableQuizManager.stopQuiz("", "");
+    const running = () => {
+      durableClientMock.getStatus = vi.fn().mockResolvedValue({ runtimeStatus: "Running" });
+    };
 
-      expect(consoleErrorSpy).toHaveBeenCalledWith("could not find a valid guild or channel id");
+    it("does nothing without a channel, or when no quiz has run there", async () => {
+      await durableQuizManager.stopQuiz("", "");
+      // A channel that has never had a quiz has no instance at all.
+      durableClientMock.getStatus = vi.fn().mockRejectedValue(new Error("404"));
+      await durableQuizManager.stopQuiz("guild123", "channel123");
       expect(durableClientMock.raiseEvent).not.toHaveBeenCalled();
       expect(durableClientMock.terminate).not.toHaveBeenCalled();
     });
 
+    it("does nothing when the quiz has already finished", async () => {
+      durableClientMock.getStatus = vi.fn().mockResolvedValue({ runtimeStatus: "Completed" });
+      await durableQuizManager.stopQuiz("guild123", "channel123");
+      expect(durableClientMock.raiseEvent).not.toHaveBeenCalled();
+    });
+
     it("should raise a cancelQuiz event", async () => {
+      running();
       await durableQuizManager.stopQuiz("guild123", "channel123");
       expect(durableClientMock.raiseEvent).toHaveBeenCalledWith("guild123-channel123", "cancelQuiz", {});
     });
 
-    it("should terminate the quiz if raising event fails", async () => {
-      vi.spyOn(console, "error").mockImplementation(() => {});
+    it("should terminate the quiz if raising event fails, and not throw if that fails too", async () => {
+      running();
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
       durableClientMock.raiseEvent = vi.fn().mockRejectedValue(new Error("Error"));
+      durableClientMock.terminate = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("gone"));
+
       await durableQuizManager.stopQuiz("guild123", "channel123");
       expect(durableClientMock.terminate).toHaveBeenCalledWith("guild123-channel123", "Quiz stopped");
+
+      await expect(durableQuizManager.stopQuiz("guild123", "channel123")).resolves.toBeUndefined();
+      expect(error).toHaveBeenCalledWith(expect.stringContaining("Failed to terminate"));
+    });
+  });
+
+  describe("isQuizRunning", () => {
+    it("is true only while the orchestration can still take events", async () => {
+      expect(await durableQuizManager.isQuizRunning("", "")).toBe(false);
+      durableClientMock.getStatus = vi.fn().mockResolvedValue({ runtimeStatus: "Pending" });
+      expect(await durableQuizManager.isQuizRunning("guild123", "channel123")).toBe(true);
+      durableClientMock.getStatus = vi.fn().mockResolvedValue({ runtimeStatus: "Failed" });
+      expect(await durableQuizManager.isQuizRunning("guild123", "channel123")).toBe(false);
     });
   });
 

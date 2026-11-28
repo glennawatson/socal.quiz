@@ -1,16 +1,8 @@
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from "@azure/functions";
 import * as df from "durable-functions";
-import {
-  type APIGuildChannel,
-  type APIGuildStageVoiceChannel,
-  type APIGuildVoiceChannel,
-  type APINewsChannel,
-  type APITextChannel,
-  ChannelType,
-  InteractionResponseType,
-  type RESTGetAPIGuildChannelsResult,
-  Routes,
-} from "discord-api-types/v10";
+import { ChannelType, InteractionResponseType } from "discord-api-types/v10";
+import { guildQuizChannels } from "../util/guildChannels.ts";
+import { quizStarted } from "../handlers/quizManagerBase.ts";
 import { Config } from "../util/config.ts";
 import { isErrorResponse, validateAuthAndQuizMasterAccess } from "../util/authHelper.ts";
 import { DurableQuizManager } from "../handlers/durableQuizManager.ts";
@@ -76,30 +68,6 @@ export async function getLiveQuizHandler(req: HttpRequest, context: InvocationCo
     context.error(`Could not read the live quiz: ${String(error)}`);
     return json(500, "Error reading the live quiz");
   }
-}
-
-/**
- * Channels a quiz can be played in. Voice and stage channels count because each has its own text chat,
- * so players can answer in the chat beside the call.
- */
-const QuizChannelTypes: ReadonlySet<ChannelType> = new Set([
-  ChannelType.GuildText,
-  ChannelType.GuildAnnouncement,
-  ChannelType.GuildVoice,
-  ChannelType.GuildStageVoice,
-]);
-
-/** A channel a quiz can be played in; each of these has a name and a sorting position. */
-type QuizChannel = APITextChannel | APINewsChannel | APIGuildVoiceChannel | APIGuildStageVoiceChannel;
-
-/**
- * Whether a guild channel can host a quiz.
- *
- * @param channel - The channel.
- * @returns True for text, announcement, voice and stage channels.
- */
-function isQuizChannel(channel: APIGuildChannel): channel is QuizChannel {
-  return QuizChannelTypes.has(channel.type);
 }
 
 /** The controls the panel can send. */
@@ -175,6 +143,11 @@ export async function startLiveQuizHandler(req: HttpRequest, context: Invocation
 
   try {
     const manager = await managerFor(context);
+    // A quizmaster may only start games in their own server's channels.
+    const channels = await guildQuizChannels(Config.rest, auth.guildId);
+    if (!channels.some((channel) => channel.id === body.channelId)) {
+      return json(403, "That channel is not a text, voice or stage channel in this server");
+    }
     const response = await manager.startQuiz({
       guildId: auth.guildId,
       channelId: body.channelId,
@@ -189,8 +162,7 @@ export async function startLiveQuizHandler(req: HttpRequest, context: Invocation
     });
     const message =
       response.type === InteractionResponseType.ChannelMessageWithSource ? (response.data.content ?? "") : "";
-    const started = message.startsWith("Quiz started");
-    return json(started ? 200 : 400, message);
+    return json(quizStarted(response) ? 200 : 400, message);
   } catch (error) {
     context.error(`Could not start the quiz: ${String(error)}`);
     return json(500, "Error starting the quiz");
@@ -210,9 +182,8 @@ export async function getGuildChannelsHandler(req: HttpRequest, context: Invocat
   await Config.initialize();
 
   try {
-    const channels = (await Config.rest.get(Routes.guildChannels(auth.guildId))) as RESTGetAPIGuildChannelsResult;
+    const channels = await guildQuizChannels(Config.rest, auth.guildId);
     const views: ChannelView[] = channels
-      .filter(isQuizChannel)
       .map((c) => ({
         id: c.id,
         name: c.name,

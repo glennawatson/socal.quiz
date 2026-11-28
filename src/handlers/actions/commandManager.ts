@@ -19,8 +19,10 @@ import {
   InteractionResponseType,
   InteractionType,
   MessageFlags,
+  type RESTPostAPIChatInputApplicationCommandsJSONBody,
   Routes,
 } from "discord-api-types/v10";
+import { createHash } from "node:crypto";
 import { isChatInputApplicationCommandInteraction } from "discord-api-types/utils";
 import { REST } from "@discordjs/rest";
 import { createEphemeralResponse } from "../../util/interactionHelpers.ts";
@@ -81,6 +83,8 @@ export class CommandManager {
     this.quizMasterAccess = quizMasterAccess;
     this.configStorage = configStorage;
     this.commands = new Map();
+    // Every worker needs the commands to route interactions, not just the one that first registered them.
+    this.loadDefaultCommands();
   }
 
   /** Commands only quizmasters may use: running quizzes and editing questions. */
@@ -238,18 +242,15 @@ export class CommandManager {
   }
 
   /**
-   * Registers all built-in quiz commands and pushes them to the Discord API for the given guild.
-   *
-   * @param guildId - The ID of the guild to register commands for.
-   * @returns A promise that resolves when registration is complete.
+   * Adds the built-in quiz commands to this manager, so it can route their interactions.
    */
-  public async registerDefaultCommands(guildId: string): Promise<void> {
+  private loadDefaultCommands(): void {
     this.registerCommand(new StartQuizCommand(this.quizStateManager));
     this.registerCommand(new StopQuizCommand(this.quizStateManager));
     this.registerCommand(new NextQuestionCommand(this.quizStateManager));
     this.registerCommand(new SkipRoundCommand(this.quizStateManager));
     this.registerCommand(new SetQuizMasterRoleCommand(this.configStorage));
-    this.registerCommand(new AddQuestionToBankCommand(this.questionStorage));
+    this.registerCommand(new AddQuestionToBankCommand(this.questionStorage, this.configStorage));
     this.registerCommand(
       new DeleteQuestionFromBankCommand(this.questionStorage),
     );
@@ -268,41 +269,48 @@ export class CommandManager {
       this.registerCommand(new ResetStatsCommand(this.playerStats));
       if (this.gameHistory) this.registerCommand(new VoidGameCommand(this.playerStats, this.gameHistory));
     }
-    await this.registerCommandsForGuild(guildId);
   }
 
   /**
-   * Pushes all currently registered command definitions to the Discord API for a specific guild.
+   * The definitions of every command, as Discord expects them.
    *
-   * @param guildId - The ID of the guild to register commands for.
-   * @returns A promise that resolves when registration is complete.
+   * @returns The slash command definitions.
    */
-  public async registerCommandsForGuild(guildId: string): Promise<void> {
-    console.debug(
-      `Sending registrations to the server for ${this.commands.size} commands.`,
-    );
-    const commandData = this.commands.values()
-      .map((command) => {
-        if (typeof command.data === "function") {
-          return command.data().toJSON();
-        } else {
-          console.error("Invalid command:", command);
-          return null;
-        }
-      })
-      .filter((data) => data !== null)
+  public commandDefinitions(): RESTPostAPIChatInputApplicationCommandsJSONBody[] {
+    return this.commands
+      .values()
+      .map((command) => command.data().toJSON())
       .toArray();
+  }
 
-    try {
-      console.log("Started refreshing application (/) commands.");
-      await this.rest.put(
-        Routes.applicationGuildCommands(this.clientId, guildId),
-        { body: commandData },
-      );
-      console.log("Successfully reloaded application (/) commands.");
-    } catch (error) {
-      console.error(error);
-    }
+  /**
+   * A short fingerprint of the command definitions, so registration only runs when the commands change.
+   *
+   * @returns The fingerprint.
+   */
+  public commandVersion(): string {
+    return createHash("sha256").update(JSON.stringify(this.commandDefinitions())).digest("hex").slice(0, 16);
+  }
+
+  /**
+   * Registers the commands globally, so they appear in every server the bot is in, including servers it joins
+   * later. Per-server registration needs an interaction first, which a server without commands can never send.
+   *
+   * @returns A promise that resolves when Discord has the commands.
+   */
+  public async registerGlobalCommands(): Promise<void> {
+    await this.rest.put(Routes.applicationCommands(this.clientId), { body: this.commandDefinitions() });
+  }
+
+  /**
+   * Removes a server's own copies of the commands, which older versions registered per server and which would
+   * otherwise show beside the global ones.
+   *
+   * @param guildId - The server.
+   * @returns A promise that resolves when the server's commands are removed.
+   */
+  public async clearGuildCommands(guildId: string): Promise<void> {
+    await this.rest.put(Routes.applicationGuildCommands(this.clientId, guildId), { body: [] });
   }
 
   /**

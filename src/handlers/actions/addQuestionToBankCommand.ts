@@ -25,6 +25,9 @@ import {
 import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.ts";
 import type { Answer } from "../../answer.interfaces.ts";
 import type { QuestionBank } from "../../questionBank.interfaces.ts";
+import { questionBankProblem, withBankRetry } from "../../util/questionStorage.ts";
+import type { GuildQuizConfigStorage } from "../../util/guildQuizConfigStorage.ts";
+import { defaultQuizConfig } from "../../quizConfig.interfaces.ts";
 
 /** Handles the /add_question_to_bank slash command and its modal submission to add a new question to a bank. */
 export class AddQuestionToBankCommand implements IModalHandlerCommand {
@@ -40,11 +43,15 @@ export class AddQuestionToBankCommand implements IModalHandlerCommand {
   };
 
   private readonly questionStorage: IQuestionStorage;
+  private readonly configStorage: Pick<GuildQuizConfigStorage, "getEffectiveConfig"> | undefined;
+
   /**
    * @param questionStorage - The storage interface for managing questions.
+   * @param configStorage - The quiz settings, for the time a new question gets.
    */
-  constructor(questionStorage: IQuestionStorage) {
+  constructor(questionStorage: IQuestionStorage, configStorage?: Pick<GuildQuizConfigStorage, "getEffectiveConfig">) {
     this.questionStorage = questionStorage;
+    this.configStorage = configStorage;
   }
 
   /**
@@ -142,6 +149,11 @@ export class AddQuestionToBankCommand implements IModalHandlerCommand {
     if (!bankName) {
       return createEphemeralResponse("Must specify a valid bank name");
     }
+    // A name that cannot be stored would only fail after the picture was downloaded.
+    const nameProblem = questionBankProblem({ name: bankName, questions: [] });
+    if (nameProblem) {
+      return createEphemeralResponse(nameProblem);
+    }
 
     const questionText = getComponentValue(
       components,
@@ -212,18 +224,21 @@ export class AddQuestionToBankCommand implements IModalHandlerCommand {
     }
 
     try {
+      // New questions take the server's default time; each question can change its own on the website.
+      const timeMs = (await this.configStorage?.getEffectiveConfig(guildId, bankName))?.defaultQuestionShowTimeMs;
       const newQuestion = await this.questionStorage.generateQuestion(
+        guildId,
         questionText,
         answers,
         correctAnswer.answerId,
-        20000,
+        timeMs ?? defaultQuizConfig.defaultQuestionShowTimeMs,
         imageUrl);
 
-      const questionBank = await this.getOrCreateBank(guildId, bankName);
-
-      questionBank.questions = [...questionBank.questions, newQuestion];
-
-      await this.questionStorage.upsertQuestionBank(questionBank);
+      await withBankRetry(async () => {
+        const questionBank = await this.getOrCreateBank(guildId, bankName);
+        questionBank.questions = [...questionBank.questions, newQuestion];
+        await this.questionStorage.upsertQuestionBank(questionBank);
+      });
 
       return createEphemeralResponse(`Added question to bank ${bankName}.`);
     } catch (error) {

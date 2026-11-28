@@ -61,7 +61,7 @@ describe("composeAnswerGrid", () => {
     ];
 
     await expect(
-      composeAnswerGrid(answers, "q1", imageStorageMock),
+      composeAnswerGrid(answers, "g1", "q1", imageStorageMock),
     ).rejects.toThrow("No answers with images to compose");
   });
 
@@ -70,13 +70,10 @@ describe("composeAnswerGrid", () => {
       { answerId: "a1", answer: "Answer 1", imagePartitionKey: "img1" },
     ];
 
-    const result = await composeAnswerGrid(answers, "q1", imageStorageMock);
+    const result = await composeAnswerGrid(answers, "g1", "q1", imageStorageMock);
 
     expect(result).toEqual(Buffer.from("final-jpeg"));
-    expect(imageStorageMock.getAnswerImagePresignedUrl).toHaveBeenCalledWith(
-      "q1",
-      "a1",
-    );
+    expect(imageStorageMock.getAnswerImagePresignedUrl).toHaveBeenCalledWith("g1", "q1", "a1");
     expect(global.fetch).toHaveBeenCalledWith(
       "https://mock-presigned-url.com/image.jpg",
     );
@@ -96,13 +93,13 @@ describe("composeAnswerGrid", () => {
       { answerId: "a3", answer: "Answer C", imagePartitionKey: "img3" },
     ];
 
-    const result = await composeAnswerGrid(answers, "q1", imageStorageMock);
+    const result = await composeAnswerGrid(answers, "g1", "q1", imageStorageMock);
 
     expect(result).toEqual(Buffer.from("final-jpeg"));
     expect(imageStorageMock.getAnswerImagePresignedUrl).toHaveBeenCalledTimes(3);
-    expect(imageStorageMock.getAnswerImagePresignedUrl).toHaveBeenCalledWith("q1", "a1");
-    expect(imageStorageMock.getAnswerImagePresignedUrl).toHaveBeenCalledWith("q1", "a2");
-    expect(imageStorageMock.getAnswerImagePresignedUrl).toHaveBeenCalledWith("q1", "a3");
+    expect(imageStorageMock.getAnswerImagePresignedUrl).toHaveBeenCalledWith("g1", "q1", "a1");
+    expect(imageStorageMock.getAnswerImagePresignedUrl).toHaveBeenCalledWith("g1", "q1", "a2");
+    expect(imageStorageMock.getAnswerImagePresignedUrl).toHaveBeenCalledWith("g1", "q1", "a3");
 
     // Should have composites: 3 images + 3 labels = 6
     const compositeCall = sharpCreateMock.composite.mock.calls[0]?.[0];
@@ -118,7 +115,7 @@ describe("composeAnswerGrid", () => {
       { answerId: "a4", answer: "Answer D", imagePartitionKey: "img4" }, // index 3 = 'D'
     ];
 
-    await composeAnswerGrid(answers, "q1", imageStorageMock);
+    await composeAnswerGrid(answers, "g1", "q1", imageStorageMock);
 
     const compositeCall = sharpCreateMock.composite.mock.calls[0]?.[0];
     // 2 images + 2 labels = 4 composites
@@ -138,13 +135,10 @@ describe("composeAnswerGrid", () => {
       { answerId: "a2", answer: "Answer B", imagePartitionKey: "img2" },
     ];
 
-    await composeAnswerGrid(answers, "q1", imageStorageMock);
+    await composeAnswerGrid(answers, "g1", "q1", imageStorageMock);
 
     expect(imageStorageMock.getAnswerImagePresignedUrl).toHaveBeenCalledTimes(1);
-    expect(imageStorageMock.getAnswerImagePresignedUrl).toHaveBeenCalledWith(
-      "q1",
-      "a2",
-    );
+    expect(imageStorageMock.getAnswerImagePresignedUrl).toHaveBeenCalledWith("g1", "q1", "a2");
   });
 
   it("should throw when fetch for an answer image fails", async () => {
@@ -158,7 +152,7 @@ describe("composeAnswerGrid", () => {
     } as unknown as Response);
 
     await expect(
-      composeAnswerGrid(answers, "q1", imageStorageMock),
+      composeAnswerGrid(answers, "g1", "q1", imageStorageMock),
     ).rejects.toThrow("Failed to fetch answer image: Not Found");
   });
 
@@ -169,7 +163,7 @@ describe("composeAnswerGrid", () => {
       { answerId: "a3", answer: "C", imagePartitionKey: "img3" },
     ];
 
-    await composeAnswerGrid(answers, "q1", imageStorageMock);
+    await composeAnswerGrid(answers, "g1", "q1", imageStorageMock);
 
     const compositeCall = sharpCreateMock.composite.mock.calls[0]?.[0];
 

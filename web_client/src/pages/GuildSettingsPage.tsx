@@ -251,6 +251,9 @@ export function GuildSettingsPage() {
                 onChange={(e) => update({ defaultQuestionShowTimeMs: Number(e.target.value) * 1000 })}
                 className={inputClass}
               />
+              <span className="font-normal text-muted-foreground">
+                The time new questions start with. Each question, or a round, can set its own.
+              </span>
             </label>
             <label className="grid gap-1.5 text-sm font-medium">
               Seconds to show each answer
@@ -346,7 +349,12 @@ export function GuildSettingsPage() {
               <CrownIcon className="size-4 text-spark" />
               Champion role
             </span>
-            <select value={config.winnerRoleId ?? ""} onChange={(e) => update({ winnerRoleId: e.target.value || undefined })} className={inputClass}>
+            <select
+              value={config.winnerRoleId ?? ""}
+              onChange={(e) => update({ winnerRoleId: e.target.value || undefined })}
+              disabled={!guildRoles?.canManageGuild}
+              className={inputClass}
+            >
               <option value="">None</option>
               {roles.map((role) => (
                 <option key={role.id} value={role.id}>
@@ -355,7 +363,8 @@ export function GuildSettingsPage() {
               ))}
             </select>
             <span className="font-normal text-muted-foreground">
-              Given to each game's winner and taken from the last one. The bot needs Manage Roles, above this role.
+              Given to each game's winner and taken from the last one. The bot needs Manage Roles, above this role. Only
+              server managers can change it.
             </span>
           </label>
         </Section>

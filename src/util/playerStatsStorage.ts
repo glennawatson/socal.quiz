@@ -86,6 +86,12 @@ export function periodsFor(at: Temporal.Instant): { month: StatsPeriod; week: St
   return { month: `m:${day.year}-${pad(day.month)}`, week: `w:${day.yearOfWeek}-W${pad(day.weekOfYear)}` };
 }
 
+/** How many recent change IDs each row keeps, to spot a change being applied again. */
+const RememberedChanges = 50;
+
+/** How many times a change is tried when other writes keep getting there first. */
+const UpdateAttempts = 5;
+
 interface PlayerStatsColumns {
   userId: string;
   period: string;
@@ -133,33 +139,76 @@ export class PlayerStatsStorage {
    * @returns The totals, or zeroes if the player has none.
    */
   public async get(guildId: string, period: StatsPeriod, userId: string): Promise<PlayerStats> {
+    return (await this.read(guildId, period, userId)).stats;
+  }
+
+  /**
+   * Reads a player's row with its ETag and the changes it has recorded.
+   *
+   * @param guildId - The guild.
+   * @param period - The period.
+   * @param userId - The player.
+   * @returns The totals, the row's ETag (none if there is no row yet), and the recorded change IDs.
+   */
+  private async read(
+    guildId: string,
+    period: StatsPeriod,
+    userId: string,
+  ): Promise<{ stats: PlayerStats; etag: string | undefined; applied: string[] }> {
     try {
       const entity = await this.client.getEntity<TableEntity<PlayerStatsColumns>>(guildId, `${period}|${userId}`);
-      return fromEntity(entity);
+      return { stats: fromEntity(entity), etag: entity.etag, applied: fromJsonProperties<string[]>(entity, "applied") ?? [] };
     } catch (error) {
-      if (error instanceof RestError && error.statusCode === 404) return emptyStats(userId, period);
+      if (error instanceof RestError && error.statusCode === 404) {
+        return { stats: emptyStats(userId, period), etag: undefined, applied: [] };
+      }
       throw error;
     }
   }
 
   /**
-   * Saves a player's totals.
+   * Changes a player's totals safely. The row is written only if nobody changed it since it was read, and read
+   * again if they did, so two games finishing together cannot lose either one's points. A change with an ID is
+   * applied at most once per row, so a game step that runs twice does not count twice.
    *
    * @param guildId - The guild.
-   * @param stats - The totals.
-   * @returns A promise that resolves when they are saved.
+   * @param period - The period.
+   * @param userId - The player.
+   * @param change - Works out the new totals from the current ones; it may run more than once.
+   * @param changeId - Identifies the change, such as the game it records.
+   * @returns The totals after the change, and whether it was applied now (false if it had been already).
    */
-  public async save(guildId: string, stats: PlayerStats): Promise<void> {
-    const { achievements, ...columns } = stats;
-    await this.client.upsertEntity(
-      {
+  public async update(
+    guildId: string,
+    period: StatsPeriod,
+    userId: string,
+    change: (stats: PlayerStats) => PlayerStats,
+    changeId?: string,
+  ): Promise<{ stats: PlayerStats; changed: boolean }> {
+    for (let attempt = 1; ; attempt++) {
+      const current = await this.read(guildId, period, userId);
+      if (changeId !== undefined && current.applied.includes(changeId)) return { stats: current.stats, changed: false };
+
+      const after = change(current.stats);
+      const applied = changeId === undefined ? current.applied : [...current.applied, changeId].slice(-RememberedChanges);
+      const { achievements, ...columns } = after;
+      const entity = {
         partitionKey: guildId,
-        rowKey: `${stats.period}|${stats.userId}`,
+        rowKey: `${period}|${userId}`,
         ...columns,
         ...toJsonProperties("achievements", achievements),
-      },
-      "Replace",
-    );
+        ...toJsonProperties("applied", applied),
+      };
+      try {
+        if (current.etag === undefined) await this.client.createEntity(entity);
+        else await this.client.updateEntity(entity, "Replace", { etag: current.etag });
+        return { stats: after, changed: true };
+      } catch (error) {
+        // Someone created the row (409) or changed it (412) since it was read: read it again and redo the change.
+        const conflict = error instanceof RestError && (error.statusCode === 409 || error.statusCode === 412);
+        if (!conflict || attempt >= UpdateAttempts) throw error;
+      }
+    }
   }
 
   /**

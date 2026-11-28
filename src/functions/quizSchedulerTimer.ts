@@ -16,6 +16,7 @@ import type { GuildQuizConfig, QuizSchedule } from "../quizConfig.interfaces.ts"
 import { Temporal } from "temporal-polyfill";
 import { dueStart, EventDuration, startNeedingEvent } from "../handlers/quizSchedules.ts";
 import { limitText } from "../handlers/quizMessages.ts";
+import { quizStarted } from "../handlers/quizManagerBase.ts";
 
 /** Discord allows 1 to 100 characters for an event's name and location. */
 const EventTextMax = 100;
@@ -133,7 +134,7 @@ export async function runGuildSchedules(
       await startDiscordEvent(config.guildId, schedule, start, context);
       try {
         const manager = await Config.quizManagerFactory.getQuizManager(config.guildId);
-        await manager.startQuiz({
+        const response = await manager.startQuiz({
           guildId: config.guildId,
           channelId: schedule.channelId,
           bankName: schedule.bankName,
@@ -141,7 +142,12 @@ export async function runGuildSchedules(
           shuffle: true,
           locale: config.locale,
         });
-        context.log(`Started scheduled quiz ${schedule.scheduleId} in guild ${config.guildId}`);
+        // A start is refused, for example when a game is already running there; that game is left alone.
+        if (quizStarted(response)) {
+          context.log(`Started scheduled quiz ${schedule.scheduleId} in guild ${config.guildId}`);
+        } else {
+          context.warn(`Scheduled quiz ${schedule.scheduleId} did not start: ${JSON.stringify(response)}`);
+        }
       } catch (error) {
         context.error(`Scheduled quiz ${schedule.scheduleId} could not start: ${String(error)}`);
       }

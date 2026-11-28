@@ -12,6 +12,7 @@ import { createEphemeralResponse, generateErrorResponse, generateOptionMissingEr
 import { emptyStats, type PlayerStats, type PlayerStatsStorage } from "../../src/util/playerStatsStorage.ts";
 import type { GameHistoryStorage } from "../../src/util/gameHistoryStorage.ts";
 import type { GameRecord } from "../../shared/history.interfaces.ts";
+import { memoryStats } from "../helpers/memoryStats.ts";
 
 const user = (value = "u1") => ({ name: "player", type: ApplicationCommandOptionType.User, value });
 const text = (name: string, value: string) => ({ name, type: ApplicationCommandOptionType.String, value });
@@ -103,17 +104,7 @@ describe("saved totals commands", () => {
   let history: { list: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
-    rows = new Map();
-    stats = {
-      get: vi.fn(async (_g: string, period: string, userId: string) => rows.get(`${period}|${userId}`) ?? emptyStats(userId, period)),
-      save: vi.fn(async (_g: string, row: PlayerStats) => {
-        rows.set(`${row.period}|${row.userId}`, row);
-      }),
-      listPlayer: vi.fn(async (_g: string, userId: string) => [...rows.values()].filter((r) => r.userId === userId)),
-      remove: vi.fn(async (_g: string, row: PlayerStats) => {
-        rows.delete(`${row.period}|${row.userId}`);
-      }),
-    } as unknown as PlayerStatsStorage;
+    ({ rows, storage: stats } = memoryStats());
     history = { list: vi.fn().mockResolvedValue([game("g1"), game("g2", "Science")]), remove: vi.fn() };
   });
 
@@ -149,7 +140,7 @@ describe("saved totals commands", () => {
       expect(await command.execute(slash([integer("points", 5)]))).toEqual(missing);
       expect(await command.execute(slash([user()]))).toEqual(missing);
 
-      vi.mocked(stats.get).mockRejectedValueOnce(new Error("down"));
+      vi.mocked(stats.update).mockRejectedValueOnce(new Error("down"));
       expect(await command.execute(slash([user(), integer("points", 5)]))).toEqual(generateErrorResponse(new Error("down")));
     });
   });

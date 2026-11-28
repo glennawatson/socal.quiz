@@ -7,13 +7,15 @@ import {
 import { Config } from "../util/config.ts";
 import {ImageType} from "../util/IQuestionStorage.interfaces.ts";
 import {
-  isErrorResponse, isValidationSuccess, validateAuth,
+  isErrorResponse, isValidationSuccess, signedInUser, validateAuth,
   validateAuthAndQuizMasterAccess,
 } from "../util/authHelper.ts";
-import { type APIGuild, Routes } from "discord-api-types/v10";
+import { type RESTAPIPartialCurrentUserGuild, Routes } from "discord-api-types/v10";
+import type { REST } from "@discordjs/rest";
 import type { Question } from "../question.interfaces.ts";
 import type { IQuizImageStorage } from "../util/IQuizImageStorage.interfaces.ts";
 import type { QuestionBank } from "../questionBank.interfaces.ts";
+import { questionBankProblem } from "../util/questionStorage.ts";
 
 import type { AnswerRequestBody, QuestionBankView, QuestionView } from "../../shared/api.interfaces.ts";
 import { RestError } from "@azure/data-tables";
@@ -44,9 +46,14 @@ interface UpsertResult {
  *
  * @param requestBody - The question request body containing image URLs to process.
  * @param imageStorage - The image storage service for downloading and validating images.
+ * @param guildId - The guild the question belongs to, which its pictures are stored under.
  * @returns A promise that resolves to the upsert result indicating success or failure.
  */
-async function processQuestion(requestBody: QuestionRequestBody, imageStorage: IQuizImageStorage): Promise<UpsertResult> {
+async function processQuestion(
+  requestBody: QuestionRequestBody,
+  imageStorage: IQuizImageStorage,
+  guildId: string,
+): Promise<UpsertResult> {
   if (!requestBody.questionId) {
     return {
       questionId: requestBody.questionId,
@@ -63,31 +70,31 @@ async function processQuestion(requestBody: QuestionRequestBody, imageStorage: I
     };
   }
 
-  try {
-    if (requestBody.imageUrl) {
+  const { imageUrl, explanationImageUrl, questionId } = requestBody;
+  if (imageUrl) {
+    try {
       requestBody.imagePartitionKey = await imageStorage.downloadAndValidateImageForDiscord(
-          requestBody.imageUrl,
-          requestBody.questionId,
-          ImageType.Question,
+        imageUrl,
+        guildId,
+        questionId,
+        ImageType.Question,
       );
+    } catch {
+      return { questionId, success: false, errorMessage: `failed to download question image ${imageUrl}` };
     }
-  } catch {
-    /* v8 ignore next -- imageUrl is always truthy inside the if-guard so ?? fallback is unreachable */
-    return { questionId: requestBody.questionId, success: false, errorMessage: `failed to download question image ${requestBody.imageUrl ?? ''}` };
   }
 
-  try {
-    if (requestBody.explanationImageUrl) {
+  if (explanationImageUrl) {
+    try {
       requestBody.explanationImagePartitionKey = await imageStorage.downloadAndValidateImageForDiscord(
-          requestBody.explanationImageUrl,
-          requestBody.questionId,
-          ImageType.Explanation,
+        explanationImageUrl,
+        guildId,
+        questionId,
+        ImageType.Explanation,
       );
+    } catch {
+      return { questionId, success: false, errorMessage: `failed to download explanation image ${explanationImageUrl}` };
     }
-
-  } catch {
-    /* v8 ignore next -- explanationImageUrl is always truthy inside the if-guard so ?? fallback is unreachable */
-    return { questionId: requestBody.questionId, success: false, errorMessage: `failed to download explanation image ${requestBody.explanationImageUrl ?? ''}` };
   }
 
   // Process answer images
@@ -96,7 +103,8 @@ async function processQuestion(requestBody: QuestionRequestBody, imageStorage: I
       try {
         answer.imagePartitionKey = await imageStorage.downloadAndValidateAnswerImage(
           answer.imageUrl,
-          requestBody.questionId,
+          guildId,
+          questionId,
           answer.answerId,
         );
       } catch {
@@ -221,16 +229,16 @@ export async function toQuestionBankView(bank: QuestionBank, imageStorage: IQuiz
     bank.questions.map(async (question) => ({
       ...question,
       imagePreviewUrl: await previewUrl(question.imagePartitionKey, () =>
-        imageStorage.getQuestionImagePresignedUrl(question.questionId),
+        imageStorage.getQuestionImagePresignedUrl(bank.guildId, question.questionId),
       ),
       explanationImagePreviewUrl: await previewUrl(question.explanationImagePartitionKey, () =>
-        imageStorage.getExplanationImagePresignedUrl(question.questionId),
+        imageStorage.getExplanationImagePresignedUrl(bank.guildId, question.questionId),
       ),
       answers: await Promise.all(
         question.answers.map(async (answer) => ({
           ...answer,
           imagePreviewUrl: await previewUrl(answer.imagePartitionKey, () =>
-            imageStorage.getAnswerImagePresignedUrl(question.questionId, answer.answerId),
+            imageStorage.getAnswerImagePresignedUrl(bank.guildId, question.questionId, answer.answerId),
           ),
         })),
       ),
@@ -370,7 +378,14 @@ export async function upsertQuestionBankHandler(
       };
     }
 
-      const processedQuestions: UpsertResult[] = await Promise.all(requestBody.questions.map(question => processQuestion(question, imageStorage)));
+    const problem = questionBankProblem(requestBody);
+    if (problem) {
+      return { status: 400, headers: { "Content-Type": "application/json" }, body: JSON.stringify(problem) };
+    }
+
+    const processedQuestions: UpsertResult[] = await Promise.all(
+      requestBody.questions.map((question) => processQuestion(question, imageStorage, guildId)),
+    );
 
     if (processedQuestions.some(x => !x.success)) {
       console.error("Could not process the questions.");
@@ -385,6 +400,8 @@ export async function upsertQuestionBankHandler(
       guildId: requestBody.guildId,
       name: requestBody.name,
       questions: requestBody.questions.map(toStoredQuestion),
+      // The version the editor loaded, so a change made in Discord since then is not overwritten.
+      etag: requestBody.etag,
     });
 
     return {
@@ -393,6 +410,13 @@ export async function upsertQuestionBankHandler(
       body: JSON.stringify("Question updated successfully"),
     };
   } catch (error) {
+    if (error instanceof RestError && error.statusCode === 412) {
+      return {
+        status: 409,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify("This bank was changed somewhere else, such as in Discord. Reload it to see the changes, then save again."),
+      };
+    }
     context.error(`Could not update the question ${String(error)}`);
     return {
       status: 500,
@@ -438,6 +462,29 @@ export async function getQuestionBankNamesHandler(
   }
 }
 
+/** Discord returns at most this many guilds per page of `/users/@me/guilds`. */
+const GuildsPerPage = 200;
+
+/**
+ * Lists every guild the bot is in, reading all pages.
+ *
+ * @param rest - The bot's Discord REST client.
+ * @returns The guild IDs.
+ */
+async function allBotGuildIds(rest: REST): Promise<Set<string>> {
+  const ids = new Set<string>();
+  let after = "0";
+  for (;;) {
+    const page = (await rest.get(Routes.userGuilds(), {
+      query: new URLSearchParams({ limit: String(GuildsPerPage), after }),
+    })) as RESTAPIPartialCurrentUserGuild[];
+    for (const guild of page) ids.add(guild.id);
+    if (page.length < GuildsPerPage) return ids;
+    // Guilds come in ID order, so the next page starts after the last one here.
+    after = page.reduce((_last, guild) => guild.id, after);
+  }
+}
+
 /**
  * Returns the list of Discord guilds accessible to the authenticated user
  * that the bot is also a member of. Cross-references the user's guilds
@@ -458,33 +505,20 @@ export async function getGuildsHandler(
   const authResult = await validateAuth(req, context);
   if (!isValidationSuccess(authResult)) return authResult;
 
-  const token: string = authResult.token;
-
-  const userGuildsResponse: Response = await fetch('https://discord.com/api/v10/users/@me/guilds', {
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json'
-    }
-  });
-
-  if (!userGuildsResponse.ok) {
-    context.error(`Could not retrieve user guilds: ${userGuildsResponse.statusText}`);
-    return {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify("Error retrieving user guilds"),
-    };
-  }
-
-  const userGuilds = await userGuildsResponse.json() as APIGuild[];
-
   try {
-    const botGuilds = await botRest.get(Routes.userGuilds()) as APIGuild[];
+    const signedIn = await signedInUser(authResult.token);
+    if (typeof signedIn === "string") {
+      context.error(`Could not retrieve user guilds: ${signedIn}`);
+      return {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify("Error retrieving user guilds"),
+      };
+    }
 
-    // Filter user guilds to find where the bot is also a member
-    const accessibleGuilds: APIGuild[] = userGuilds.filter(userGuild =>
-      botGuilds.some(botGuild => botGuild.id === userGuild.id)
-    );
+    const botGuilds = await allBotGuildIds(botRest);
+    // Only the guilds the bot is also in can be managed.
+    const accessibleGuilds = signedIn.guilds.filter((userGuild) => botGuilds.has(userGuild.id));
 
     return {
       status: 200,

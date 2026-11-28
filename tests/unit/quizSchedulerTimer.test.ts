@@ -52,6 +52,19 @@ describe("quiz scheduler", () => {
     expect(schedules![0]!.lastRunUtc).toBe("2026-11-30T19:32:00Z");
   });
 
+  it("logs a start only when the quiz really started, and leaves a running game alone", async () => {
+    const log = vi.mocked((context as { log: ReturnType<typeof vi.fn> }).log);
+    const warn = vi.mocked((context as { warn: ReturnType<typeof vi.fn> }).warn);
+
+    startQuiz.mockResolvedValueOnce({ type: 4, data: { content: "Quiz started with 1 round and 1 question in automatic mode." } });
+    await runGuildSchedules(config(), now, context);
+    expect(log).toHaveBeenCalledWith("Started scheduled quiz s in guild g");
+
+    startQuiz.mockResolvedValueOnce({ type: 4, data: { content: "A quiz is already running in this channel. Stop it with /stop_quiz first." } });
+    await runGuildSchedules(config(), now, context);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("Scheduled quiz s did not start"));
+  });
+
   it("returns nothing when no schedule is due", async () => {
     expect(await runGuildSchedules(config({ daysOfWeek: [2] }), now, context)).toBeUndefined();
     expect(startQuiz).not.toHaveBeenCalled();

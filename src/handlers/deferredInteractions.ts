@@ -14,12 +14,22 @@ import {
 export const DeferredCommandNames = new Set(["start_quiz", "delete_question_bank"]);
 
 /**
+ * Forms whose submission can take longer than 3 seconds: adding or editing a question downloads, checks, shrinks
+ * and stores its picture before saving.
+ */
+export const DeferredModalPrefixes = ["add_question_to_bank", "edit_question"] as const;
+
+/**
  * Decides whether an interaction is answered with a deferred reply and finished in the background.
  *
  * @param interaction - The incoming interaction.
- * @returns Whether it is a chat command that is slow enough to defer.
+ * @returns Whether it is a chat command or form that is slow enough to defer.
  */
 export function shouldDefer(interaction: APIInteraction): boolean {
+  if (interaction.type === InteractionType.ModalSubmit) {
+    const id = interaction.data.custom_id;
+    return DeferredModalPrefixes.some((prefix) => id.startsWith(prefix));
+  }
   return (
     interaction.type === InteractionType.ApplicationCommand && DeferredCommandNames.has(interaction.data.name)
   );

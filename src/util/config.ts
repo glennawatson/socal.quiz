@@ -36,6 +36,11 @@ export class Config {
   public static quizMasterAccess: QuizMasterAccess;
   public static playerStatsStorage: PlayerStatsStorage;
   public static gameHistoryStorage: GameHistoryStorage;
+  /**
+   * The latest Durable client a function passed in. Only functions with the Durable client input have one, and the
+   * first request on a worker may come from one without it, so quiz managers read this when they are made.
+   */
+  public static durableClient: DurableClient | undefined;
 
   private static _initialized = false;
   private static _initializePromise: Promise<Config> | null = null;
@@ -80,11 +85,14 @@ export class Config {
       new DurableQuizManager(
         Config.rest,
         Config.questionStorage,
-        durableClient ?? throwError("must have valid durable client"),
+        Config.durableClient ?? throwError("must have valid durable client"),
         Config.guildQuizConfigStorage,
       ),
     guildQuizConfigStorage?: GuildQuizConfigStorage,
   ): Promise<Config> {
+    if (durableClient) {
+      Config.durableClient = durableClient;
+    }
     if (Config._initializePromise) {
       return Config._initializePromise;
     }

@@ -108,8 +108,28 @@ export class DurableQuizManager extends QuizManagerBase {
   }
 
   /**
-   * Stops the quiz in the specified guild and channel by raising a "cancelQuiz" event
-   * on the durable orchestration. Falls back to terminating the instance if the event fails.
+   * Whether a quiz orchestration is running, or waiting to start, in the channel.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @returns True if a quiz can still receive events there.
+   */
+  public async isQuizRunning(guildId: string, channelId: string): Promise<boolean> {
+    const instanceId = generateInstanceId(guildId, channelId);
+    if (!instanceId) return false;
+    try {
+      const status = await this.durableClient.getStatus(instanceId, { showInput: false });
+      return LiveStatuses.has(status.runtimeStatus);
+    } catch {
+      // No instance has run in this channel yet.
+      return false;
+    }
+  }
+
+  /**
+   * Stops the quiz in the specified guild and channel by raising a "cancelQuiz" event on the durable orchestration,
+   * so it closes its open question. Falls back to terminating the instance if the event cannot be raised. Does
+   * nothing when no quiz is running, so a stop never fails on a channel that has never had a quiz.
    *
    * @param guildId - The ID of the guild.
    * @param channelId - The ID of the channel.
@@ -117,17 +137,20 @@ export class DurableQuizManager extends QuizManagerBase {
    */
   public async stopQuiz(guildId: string, channelId: string): Promise<void> {
     const instanceId = generateInstanceId(guildId, channelId);
-
-    if (!instanceId) {
-      console.error("could not find a valid guild or channel id");
+    if (!instanceId || !(await this.isQuizRunning(guildId, channelId))) {
       return;
     }
 
     try {
       await this.durableClient.raiseEvent(instanceId, QuizEvent.Cancel, {});
     } catch (error) {
-      await this.durableClient.terminate(instanceId, "Quiz stopped");
       console.error(`Failed to send cancelQuiz event to instance ${instanceId}: ${String(error)}`);
+      try {
+        await this.durableClient.terminate(instanceId, "Quiz stopped");
+      } catch (terminateError) {
+        // It finished between the check and the stop.
+        console.error(`Failed to terminate instance ${instanceId}: ${String(terminateError)}`);
+      }
     }
   }
 

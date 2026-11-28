@@ -1,22 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QuestionStorage } from "../../src/util/questionStorage.ts";
-import { odata, TableClient, type TableEntity, TableTransaction } from "@azure/data-tables";
+import { QuestionStorage, questionBankProblem, withBankRetry } from "../../src/util/questionStorage.ts";
+import { odata, RestError, TableClient, type TableEntity } from "@azure/data-tables";
 import { type QuestionBank } from "../../src/questionBank.interfaces.ts";
 import { fileTypeFromBuffer } from "file-type";
 import { BlobServiceClient } from "@azure/storage-blob";
 import { QuizImageStorage } from "../../src/util/quizImageStorage.ts";
 import { ImageType } from "../../src/util/IQuestionStorage.interfaces.ts";
 
-vi.mock("@azure/data-tables", () => ({
-  TableClient: {
-    fromConnectionString: vi.fn(),
-  },
-  TableTransaction: vi.fn().mockImplementation(function (this: any) {
-    this.upsertEntity = vi.fn();
-    this.actions = [];
-  }),
-  odata: vi.fn(),
-}));
+vi.mock("@azure/data-tables", async () => {
+  const actual = await vi.importActual<typeof import("@azure/data-tables")>("@azure/data-tables");
+  return { ...actual, TableClient: { fromConnectionString: vi.fn() }, odata: vi.fn() };
+});
 
 vi.mock("@azure/storage-blob", () => ({
   BlobServiceClient: {
@@ -79,8 +73,8 @@ describe("QuestionStorage", () => {
       listEntities: vi.fn(),
       deleteEntity: vi.fn(),
       updateEntity: vi.fn(),
+      upsertEntity: vi.fn(),
       getEntity: vi.fn(),
-      submitTransaction: vi.fn(),
     };
 
     blobServiceClientMock = {
@@ -286,9 +280,7 @@ describe("QuestionStorage", () => {
 
       await questionStorage.upsertQuestionBank(questionBank);
 
-      expect(tableClientMock.submitTransaction).toHaveBeenCalled();
-      const transaction = vi.mocked(TableTransaction).mock.instances.at(-1) as any;
-      expect(transaction.upsertEntity).toHaveBeenCalledWith(
+      expect(tableClientMock.upsertEntity).toHaveBeenCalledWith(
         {
           partitionKey: "guild1",
           rowKey: "bank1",
@@ -299,6 +291,59 @@ describe("QuestionStorage", () => {
         },
         "Replace",
       );
+    });
+
+    it("saves a bank it read only if nobody changed it since", async () => {
+      await questionStorage.upsertQuestionBank({ guildId: "g", name: "b", questions: [], etag: 'W/"1"' });
+      expect(tableClientMock.updateEntity).toHaveBeenCalledWith(expect.objectContaining({ rowKey: "b" }), "Replace", {
+        etag: 'W/"1"',
+      });
+      expect(tableClientMock.upsertEntity).not.toHaveBeenCalled();
+    });
+
+    it("refuses a bank it cannot store", async () => {
+      await expect(questionStorage.upsertQuestionBank({ guildId: "g", name: "Film / TV", questions: [] })).rejects.toThrow(
+        "cannot contain",
+      );
+      expect(tableClientMock.upsertEntity).not.toHaveBeenCalled();
+    });
+
+    it("reads a bank with the version it was stored as", async () => {
+      tableClientMock.getEntity.mockResolvedValue({ partitionKey: "g", rowKey: "b", guildId: "g", name: "b", etag: 'W/"7"' });
+      expect((await questionStorage.getQuestionBank("g", "b")).etag).toBe('W/"7"');
+    });
+  });
+
+  describe("questionBankProblem", () => {
+    it("accepts a normal bank and names what is wrong with others", () => {
+      expect(questionBankProblem({ name: "Movies & TV_1", questions: [] })).toBeUndefined();
+      expect(questionBankProblem({ name: "  ", questions: [] })).toBe("A question bank needs a name.");
+      expect(questionBankProblem({ name: "x".repeat(101), questions: [] })).toContain("at most 100 characters");
+      for (const name of ["a/b", "a\\b", "a#b", "a?b", "a\u0007b"]) {
+        expect(questionBankProblem({ name, questions: [] })).toContain("cannot contain");
+      }
+      const huge = [{ question: "x".repeat(500_000) }] as never[];
+      expect(questionBankProblem({ name: "Big", questions: huge })).toContain("too big");
+    });
+  });
+
+  describe("withBankRetry", () => {
+    it("tries again when someone else saved the bank first, then gives up", async () => {
+      const conflict = new RestError("changed", { statusCode: 412 });
+      const work = vi.fn().mockRejectedValueOnce(conflict).mockRejectedValueOnce(new RestError("made", { statusCode: 409 })).mockResolvedValue("saved");
+      expect(await withBankRetry(work)).toBe("saved");
+      expect(work).toHaveBeenCalledTimes(3);
+
+      const always = vi.fn().mockRejectedValue(conflict);
+      await expect(withBankRetry(always)).rejects.toBe(conflict);
+      expect(always).toHaveBeenCalledTimes(5);
+    });
+
+    it("passes other errors straight on", async () => {
+      const failure = new Error("down");
+      const work = vi.fn().mockRejectedValue(failure);
+      await expect(withBankRetry(work)).rejects.toBe(failure);
+      expect(work).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -388,6 +433,7 @@ describe("QuestionStorage", () => {
   describe("generateQuestion", () => {
     it("should generate a question", async () => {
       const question = await questionStorage.generateQuestion(
+        "guild1",
         "What is 2+2?",
         [
           { answerId: "1", answer: "3" },
@@ -448,6 +494,7 @@ describe("QuestionStorage", () => {
         .mockResolvedValueOnce({ mime: "image/png" });
 
       const question = await questionStorage.generateQuestion(
+        "guild1",
         "What is 2+2?",
         [
           { answerId: "1", answer: "3" },
@@ -476,19 +523,11 @@ describe("QuestionStorage", () => {
 
       expect(
         quizImageStorage.downloadAndValidateImageForDiscord,
-      ).toHaveBeenCalledWith(
-        "https://image-url.com",
-        "mock-uuid",
-        ImageType.Question,
-      );
+      ).toHaveBeenCalledWith("https://image-url.com", "guild1", "mock-uuid", ImageType.Question);
 
       expect(
         quizImageStorage.downloadAndValidateImageForDiscord,
-      ).toHaveBeenCalledWith(
-        "https://explanation-image-url.com",
-        "mock-uuid",
-        ImageType.Explanation,
-      );
+      ).toHaveBeenCalledWith("https://explanation-image-url.com", "guild1", "mock-uuid", ImageType.Explanation);
     });
   });
 
@@ -496,10 +535,11 @@ describe("QuestionStorage", () => {
     it("downloads, checks and stores the picture for the question", async () => {
       quizImageStorage.downloadAndValidateImageForDiscord = vi.fn().mockResolvedValue("stored");
 
-      await questionStorage.storeQuestionImage("https://img", "q1", ImageType.Explanation);
+      await questionStorage.storeQuestionImage("https://img", "guild1", "q1", ImageType.Explanation);
 
       expect(quizImageStorage.downloadAndValidateImageForDiscord).toHaveBeenCalledWith(
         "https://img",
+        "guild1",
         "q1",
         ImageType.Explanation,
       );

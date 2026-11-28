@@ -1,7 +1,7 @@
 import { type Question, QuestionType } from "../question.interfaces.ts";
 import { FormatLives, QuizFormat } from "../quizConfig.interfaces.ts";
 import type { AnswerEvent } from "./answerEvent.interfaces.ts";
-import { addScores, rankScores } from "./scoreboard.ts";
+import { addScores, rankScores, type RankedScore } from "./scoreboard.ts";
 import { scoreQuestion } from "./scoring.ts";
 import { displayedAnswers, getCurrentQuestion, type QuizState } from "./quizState.interfaces.ts";
 
@@ -41,12 +41,17 @@ export function recordAnswer(quiz: QuizState, event: AnswerEvent, elapsedMs: num
   if (event.questionId !== undefined && event.questionId !== current.question.questionId) return "ignored";
   if (quiz.onlyUserIds && !quiz.onlyUserIds.includes(event.userId)) return "ignored";
   if (quiz.eliminated.includes(event.userId)) return "ignored";
-  if (quiz.answeredUsersForQuestion.includes(event.userId)) return "ignored";
 
   if (event.kind === "hint") {
     if (!quiz.hintsUsed.includes(event.userId)) quiz.hintsUsed.push(event.userId);
+    // The hint request and the answer are separate requests that can arrive in either order. The player was shown
+    // the hint either way, so an answer that got here first still pays for it.
+    const answered = quiz.answers.find((answer) => answer.userId === event.userId);
+    if (answered) answered.hintUsed = true;
     return "hint";
   }
+
+  if (quiz.answeredUsersForQuestion.includes(event.userId)) return "ignored";
 
   const type = current.question.type ?? QuestionType.Choice;
   const isChoice = type === QuestionType.Choice || type === QuestionType.TrueFalse;
@@ -216,14 +221,45 @@ export function finishRound(quiz: QuizState, questionsPlayed: number): void {
 }
 
 /**
+ * Ranks a finished game. In the knockout formats the players still in finish ahead of everyone knocked out,
+ * whatever their points, so the last one standing wins; each group is ranked by points.
+ *
+ * @param quiz - The quiz state.
+ * @returns The final standings, best first.
+ */
+export function finalStandings(quiz: QuizState): RankedScore[] {
+  if (FormatLives[quiz.format] === undefined) return rankScores(quiz.totalScores);
+
+  const out = new Set(quiz.eliminated);
+  const { stillIn = [], knockedOut = [] } = Object.groupBy(Object.entries(quiz.totalScores), ([userId]) =>
+    out.has(userId) ? "knockedOut" : "stillIn",
+  );
+  const survivors = rankScores(Object.fromEntries(stillIn));
+  const rest = rankScores(Object.fromEntries(knockedOut)).map((entry) => ({ ...entry, rank: entry.rank + survivors.length }));
+  return [...survivors, ...rest];
+}
+
+/**
  * Finds players tied for first place with a positive score.
  *
  * @param quiz - The quiz state.
  * @returns The tied leaders, or an empty list when first place is clear.
  */
 export function tiedLeaders(quiz: QuizState): string[] {
-  const ranked = rankScores(quiz.totalScores).filter((entry) => entry.rank === 1 && entry.score > 0);
+  // Knocked-out players cannot answer, so only those still in can be tied for first.
+  const ranked = finalStandings(quiz).filter((entry) => entry.rank === 1 && entry.score > 0);
   return ranked.length > 1 ? ranked.map((entry) => entry.userId) : [];
+}
+
+/**
+ * Whether a question can offer a 50:50 hint.
+ *
+ * @param question - The question.
+ * @returns True for a choice or true/false question with more than three answers.
+ */
+function hasFiftyFifty(question: Question): boolean {
+  const type = question.type ?? QuestionType.Choice;
+  return (type === QuestionType.Choice || type === QuestionType.TrueFalse) && question.answers.length > 3;
 }
 
 /** A snapshot of a running quiz, kept as the orchestration's custom status for hints and the control panel. */
@@ -277,7 +313,9 @@ export function liveStatus(quiz: QuizState, phase: LiveStatus["phase"]): LiveSta
     type: current?.question.type ?? QuestionType.Choice,
     answers: answers.map((a, index) => ({ answerId: a.answerId, letter: String.fromCharCode(65 + index), text: a.answer })),
     hint: current?.question.hint,
-    fiftyFiftyAnswerIds: current
+    // A 50:50 only makes sense for picking one answer from four or more: with three it would leave only the right
+    // one, and typed, number and order questions have no single right answer to keep.
+    fiftyFiftyAnswerIds: current && hasFiftyFifty(current.question)
       ? current.question.answers
           .filter((a) => a.answerId !== current.question.correctAnswerId)
           .slice(0, 2)

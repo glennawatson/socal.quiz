@@ -52,12 +52,38 @@ describe("SkipRoundCommand", () => {
 });
 
 describe("quiz control commands", () => {
-  let quizManager: Record<"extendTime" | "pauseQuiz" | "resumeQuiz", ReturnType<typeof vi.fn>>;
+  let quizManager: Record<"extendTime" | "pauseQuiz" | "resumeQuiz" | "getLiveStatus", ReturnType<typeof vi.fn>>;
   let factory: never;
 
   beforeEach(() => {
-    quizManager = { extendTime: vi.fn(), pauseQuiz: vi.fn(), resumeQuiz: vi.fn() };
+    quizManager = {
+      extendTime: vi.fn(),
+      pauseQuiz: vi.fn(),
+      resumeQuiz: vi.fn(),
+      // Each control checks the phase first; extend and pause need an open question, resume a paused one.
+      getLiveStatus: vi.fn().mockResolvedValue({ phase: "question" }),
+    };
     factory = { getQuizManager: vi.fn().mockResolvedValue(quizManager) } as never;
+  });
+
+  it("say so instead of acting when the quiz is not at the right point", async () => {
+    quizManager.getLiveStatus.mockResolvedValue({ phase: "between" });
+    expect(await new PauseQuizCommand(factory).execute(interaction())).toEqual(
+      createEphemeralResponse("No question is open in this channel right now."),
+    );
+    expect(await new ExtendTimeCommand(factory).execute(interaction())).toEqual(
+      createEphemeralResponse("No question is open in this channel right now."),
+    );
+    expect(await new ResumeQuizCommand(factory).execute(interaction())).toEqual(
+      createEphemeralResponse("The quiz here is not paused."),
+    );
+    quizManager.getLiveStatus.mockResolvedValue(undefined);
+    expect(await new PauseQuizCommand(factory).execute(interaction())).toEqual(
+      createEphemeralResponse("No question is open in this channel right now."),
+    );
+    expect(quizManager.pauseQuiz).not.toHaveBeenCalled();
+    expect(quizManager.extendTime).not.toHaveBeenCalled();
+    expect(quizManager.resumeQuiz).not.toHaveBeenCalled();
   });
 
   it("are registered with their names, and /extend_time takes 1 to 120 seconds", () => {
@@ -86,6 +112,7 @@ describe("quiz control commands", () => {
     expect(await new PauseQuizCommand(factory).execute(interaction())).toEqual(
       createEphemeralResponse("Paused. Use /resume_quiz to carry on."),
     );
+    quizManager.getLiveStatus.mockResolvedValue({ phase: "paused" });
     expect(await new ResumeQuizCommand(factory).execute(interaction())).toEqual(createEphemeralResponse("Resumed."));
     expect(quizManager.pauseQuiz).toHaveBeenCalledWith("guild", "channel");
     expect(quizManager.resumeQuiz).toHaveBeenCalledWith("guild", "channel");
@@ -95,6 +122,7 @@ describe("quiz control commands", () => {
     expect(await new PauseQuizCommand(factory).execute(interaction([], null))).toEqual(
       generateOptionMissingErrorResponse("guild id"),
     );
+    quizManager.getLiveStatus.mockResolvedValue({ phase: "paused" });
     quizManager.resumeQuiz.mockRejectedValue(new Error("no quiz"));
     expect(await new ResumeQuizCommand(factory).execute(interaction())).toEqual(generateErrorResponse(new Error("no quiz")));
   });

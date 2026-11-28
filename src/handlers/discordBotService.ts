@@ -73,15 +73,38 @@ export class DiscordBotService {
   }
 
   /**
-   * Registers slash commands, makes sure the guild has a quizmaster role, and marks the guild as registered.
+   * Sets a guild up on its first interaction: makes sure it has a quizmaster role, and marks it as set up.
+   * The commands themselves are global, so they already work there.
    *
    * @param guildId - The ID of the guild to initialize.
    * @returns A promise that resolves when initialization is complete.
    */
   public async start(guildId: string): Promise<void> {
-    await this.commandManager.registerDefaultCommands(guildId);
     await this.ensureQuizMasterRole(guildId);
     await this.guildStorage.markGuildAsRegistered(guildId);
+  }
+
+  /**
+   * Registers the commands with Discord when they have changed since the last registration, and removes the
+   * per-server copies older versions registered, so no server shows a command twice.
+   *
+   * @returns Whether the commands were registered.
+   */
+  public async syncCommands(): Promise<boolean> {
+    const version = this.commandManager.commandVersion();
+    if ((await this.guildStorage.getCommandVersion()) === version) return false;
+
+    await this.commandManager.registerGlobalCommands();
+    for (const guildId of await this.guildStorage.listRegisteredGuilds()) {
+      try {
+        await this.commandManager.clearGuildCommands(guildId);
+      } catch (error) {
+        // The bot may have left the server; that server has no copies to remove.
+        console.warn(`Could not remove the old commands in guild ${guildId}: ${String(error)}`);
+      }
+    }
+    await this.guildStorage.setCommandVersion(version);
+    return true;
   }
 
   /**

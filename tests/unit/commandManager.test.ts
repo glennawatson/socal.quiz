@@ -609,8 +609,7 @@ describe("CommandManager", () => {
         configStorageMock,
         {} as any,
       );
-      await withStats.registerDefaultCommands(guildId);
-      const names = (putSpy.mock.calls.at(-1)[1].body as { name: string }[]).map((c) => c.name);
+      const names = withStats.commandDefinitions().map((c) => c.name);
       expect(names).toEqual(
         expect.arrayContaining(["extend_time", "pause_quiz", "resume_quiz", "practice", "web_editor", "leaderboard", "stats"]),
       );
@@ -629,8 +628,7 @@ describe("CommandManager", () => {
           undefined,
           gameHistory as any,
         );
-        await manager.registerDefaultCommands(guildId);
-        return (putSpy.mock.calls.at(-1)[1].body as { name: string }[]).map((c) => c.name);
+        return manager.commandDefinitions().map((c) => c.name);
       };
 
       expect(await names({})).toEqual(expect.arrayContaining(["adjust_player", "adjust_stats", "reset_stats", "void_game"]));
@@ -844,65 +842,32 @@ describe("CommandManager", () => {
   });
 
   describe("registerCommands", () => {
-    it("should register all commands", async () => {
-      await commandManager.registerDefaultCommands(guildId);
-
-      expect(putSpy).toHaveBeenCalledWith(
-        `/applications/${clientId}/guilds/${guildId}/commands`,
-        { body: expect.any(Array) },
-      );
+    it("knows every command as soon as it is made, so any worker can route interactions", () => {
+      const names = commandManager.commandDefinitions().map((command) => command.name);
+      expect(names).toEqual(expect.arrayContaining(["start_quiz", "edit_question", "adjust_player", "web_editor"]));
     });
 
-    it("should register commands with correct structure", async () => {
-      const mockCommand = {
-        data: () =>
-          new SlashCommandBuilder()
-            .setName("test")
-            .setDescription("A test command"),
+    it("registers the commands globally, so new servers get them too", async () => {
+      await commandManager.registerGlobalCommands();
+      expect(putSpy).toHaveBeenCalledWith(`/applications/${clientId}/commands`, { body: commandManager.commandDefinitions() });
+    });
+
+    it("removes a server's old per-server copies", async () => {
+      await commandManager.clearGuildCommands(guildId);
+      expect(putSpy).toHaveBeenCalledWith(`/applications/${clientId}/guilds/${guildId}/commands`, { body: [] });
+    });
+
+    it("fingerprints the commands, so registration only runs when they change", () => {
+      const before = commandManager.commandVersion();
+      expect(commandManager.commandVersion()).toBe(before);
+      expect(before).toMatch(/^[0-9a-f]{16}$/);
+
+      commandManager.registerCommand({
+        data: () => new SlashCommandBuilder().setName("brand_new").setDescription("New"),
         execute: vi.fn(),
-        name: "dodgy",
-      };
-
-      const mockCommands = [mockCommand];
-
-      commandManager.registerCommand(mockCommand);
-
-      await commandManager.registerCommandsForGuild(guildId);
-
-      expect(putSpy).toHaveBeenCalledWith(
-        `/applications/${clientId}/guilds/${guildId}/commands`,
-        {
-          body: mockCommands.map((cmd) => cmd.data().toJSON()),
-        },
-      );
-    });
-
-    it("should handle invalid command during registration", async () => {
-      const consoleErrorSpy = vi.spyOn(console, "error");
-
-      const invalidCommand = {
-        name: "invalid",
-      };
-
-      commandManager.registerCommand(invalidCommand as any);
-
-      await commandManager.registerCommandsForGuild(guildId);
-
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        "Invalid command:",
-        invalidCommand,
-      );
-      consoleErrorSpy.mockRestore();
-    });
-
-    it("should handle API errors during command registration", async () => {
-      const consoleErrorSpy = vi.spyOn(console, "error");
-      putSpy.mockRejectedValueOnce(new Error("API error"));
-
-      await commandManager.registerDefaultCommands(guildId);
-
-      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.any(Error));
-      consoleErrorSpy.mockRestore();
+        name: "brand_new",
+      });
+      expect(commandManager.commandVersion()).not.toBe(before);
     });
   });
 });

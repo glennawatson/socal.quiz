@@ -18,6 +18,22 @@ export interface AnswerEvent {
   token?: string | undefined;
   /** The application the token belongs to. */
   applicationId?: string | undefined;
+  /** When the player pressed, in milliseconds since the epoch, read from the interaction's snowflake ID. */
+  answeredAtMs?: number | undefined;
+}
+
+/** Discord snowflakes count milliseconds from the start of 2015. */
+const DiscordEpochMs = 1_420_070_400_000n;
+
+/**
+ * Reads when a Discord object was created from its snowflake ID.
+ *
+ * @param snowflake - The ID.
+ * @returns Milliseconds since the epoch, or undefined if the ID is not a snowflake.
+ */
+export function snowflakeTime(snowflake: string): number | undefined {
+  if (!/^\d+$/.test(snowflake)) return undefined;
+  return Number((BigInt(snowflake) >> 22n) + DiscordEpochMs);
 }
 
 /**
