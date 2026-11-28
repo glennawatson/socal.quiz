@@ -40,6 +40,12 @@
       "allowedVersions": "22.x"
     },
     {
+      "description": "The undici override pins the patched 6.x line that @discordjs/rest is built against.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["undici"],
+      "allowedVersions": "6.x"
+    },
+    {
       "description": "The runtime is set in main.bicep, .nvmrc and the workflows; move them together by hand.",
       "matchDepTypes": ["engines"],
       "matchPackageNames": ["node"],
