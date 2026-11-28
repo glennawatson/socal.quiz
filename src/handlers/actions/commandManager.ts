@@ -125,7 +125,7 @@ export class CommandManager {
     interaction: APIInteraction,
   ): Promise<APIInteractionResponse | null> {
     if (interaction.type === InteractionType.ModalSubmit) {
-      const command = this.commands.get(interaction.data.custom_id);
+      const command = this.findModalCommand(interaction.data.custom_id);
 
       if (!command) {
         return createEphemeralResponse(
@@ -133,7 +133,8 @@ export class CommandManager {
         );
       }
 
-      const permissionError = await this.checkPermission(interaction, interaction.data.custom_id);
+      // Check against the command, not the custom ID, which can carry extra data after the command name.
+      const permissionError = await this.checkPermission(interaction, command.name);
       if (permissionError) {
         return permissionError;
       }
@@ -255,6 +256,29 @@ export class CommandManager {
     } catch (error) {
       console.error(error);
     }
+  }
+
+  /**
+   * Finds the command that owns a modal. A modal's custom ID is the command name, optionally followed by
+   * an underscore and data the command needs (such as `edit_question_{questionId}_{bankName}`).
+   *
+   * @param customId - The submitted modal's custom ID.
+   * @returns The command, or undefined if none matches.
+   */
+  private findModalCommand(customId: string): IDiscordCommand | undefined {
+    const exact = this.commands.get(customId);
+    if (exact) {
+      return exact;
+    }
+
+    // Prefer the longest name, so a command whose name extends another's still wins.
+    return this.commands
+      .values()
+      .filter((command) => customId.startsWith(`${command.name}_`))
+      .reduce<IDiscordCommand | undefined>(
+        (best, command) => (!best || command.name.length > best.name.length ? command : best),
+        undefined,
+      );
   }
 
   /**

@@ -1,4 +1,4 @@
-import { IQuestionStorage } from "../../../src/util/IQuestionStorage.interfaces.js";
+import { IQuestionStorage, ImageType } from "../../../src/util/IQuestionStorage.interfaces.js";
 import { Question } from "../../../src/question.interfaces.js";
 import { Answer } from "../../../src/answer.interfaces.js";
 import { QuestionBank } from "../../../src/questionBank.interfaces.js";
@@ -49,6 +49,10 @@ export class MockQuizQuestionStorage implements IQuestionStorage {
   }
 
   async upsertQuestionBank(_questionBank: QuestionBank): Promise<void> {
+    // Mock implementation
+  }
+
+  async storeQuestionImage(_imageUrl: string, _questionId: string, _imageType: ImageType): Promise<void> {
     // Mock implementation
   }
 }

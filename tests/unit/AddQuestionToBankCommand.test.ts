@@ -5,7 +5,9 @@ import {
   APIChatInputApplicationCommandInteraction,
   APIModalInteractionResponse,
   APIModalSubmitInteraction,
+  ComponentType,
 } from "discord-api-types/v10";
+import { RestError } from "@azure/data-tables";
 import { IQuestionStorage } from "../../src/util/IQuestionStorage.interfaces.js";
 import { AddQuestionToBankCommand } from "../../src/handlers/actions/addQuestionToBankCommand.js";
 import { Answer } from "../../src/answer.interfaces.js";
@@ -77,6 +79,75 @@ describe("AddQuestionToBankCommand", () => {
       expect(response.type).toBe(9); // Modal
       expect(response.data.custom_id).toBe("add_question_to_bank");
       expect(response.data.title).toBe("Add Question to Bank");
+      // Discord allows five top-level modal components, now laid out as Labels.
+      expect(response.data.components).toHaveLength(5);
+      expect(response.data.components.every((c) => c.type === ComponentType.Label)).toBe(true);
+    });
+  });
+
+  describe("handleModalSubmit with the Label layout", () => {
+    const labelSubmission = (answers: string, uploadedUrl?: string) =>
+      ({
+        guild_id: "123",
+        type: 5,
+        data: {
+          custom_id: "add_question_to_bank",
+          components: [
+            ["bankname", "Brand new"],
+            ["questionText", "Capital of France?"],
+            ["answers", answers],
+            ["correctAnswerIndex", "2"],
+          ]
+            .map(([custom_id, value]) => ({
+              type: ComponentType.Label,
+              component: { type: ComponentType.TextInput, custom_id, value },
+            }))
+            .concat([
+              {
+                type: ComponentType.Label,
+                component: { type: ComponentType.FileUpload, custom_id: "image", values: uploadedUrl ? ["att"] : [] } as never,
+              },
+            ]),
+          resolved: uploadedUrl ? { attachments: { att: { url: uploadedUrl } } } : undefined,
+        },
+      }) as unknown as APIModalSubmitInteraction;
+
+    it("reads one answer per line and passes the uploaded picture's URL", async () => {
+      await addQuestionToBankCommand.handleModalSubmit(labelSubmission("Berlin\nParis\nRome", "https://cdn/p.png"));
+
+      expect(spyGenerateAndAddQuestion).toHaveBeenCalledWith(
+        "Capital of France?",
+        [
+          { answerId: "Berlinid", answer: "Berlin" },
+          { answerId: "Parisid", answer: "Paris" },
+          { answerId: "Romeid", answer: "Rome" },
+        ],
+        "Parisid",
+        20000,
+        "https://cdn/p.png",
+      );
+    });
+
+    it("starts a new bank when the name does not exist yet", async () => {
+      questionStorage.getQuestionBank = vi.fn().mockRejectedValue(new RestError("Not Found", { statusCode: 404 }));
+      spyGenerateAndAddQuestion.mockResolvedValue({ questionId: "q" });
+
+      const response = await addQuestionToBankCommand.handleModalSubmit(labelSubmission("Berlin, Paris"));
+
+      expect(questionStorage.upsertQuestionBank).toHaveBeenCalledWith({
+        guildId: "123",
+        name: "Brand new",
+        questions: [{ questionId: "q" }],
+      });
+      expect(response).toEqual(createEphemeralResponse("Added question to bank Brand new."));
+    });
+
+    it("passes on other storage errors", async () => {
+      questionStorage.getQuestionBank = vi.fn().mockRejectedValue(new RestError("Server Busy", { statusCode: 503 }));
+
+      const response = (await addQuestionToBankCommand.handleModalSubmit(labelSubmission("Berlin, Paris"))) as any;
+
+      expect(response.data.content).toBe("Server Busy");
     });
   });
 

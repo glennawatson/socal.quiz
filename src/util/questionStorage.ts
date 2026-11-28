@@ -72,6 +72,18 @@ export class QuestionStorage implements IQuestionStorage {
   }
 
   /**
+   * Downloads, validates and stores an image for a question.
+   *
+   * @param imageUrl - Where to download the image from.
+   * @param questionId - The question the image belongs to.
+   * @param imageType - Whether the image goes with the question or its explanation.
+   * @returns A promise that resolves when the image is stored.
+   */
+  async storeQuestionImage(imageUrl: string, questionId: string, imageType: ImageType): Promise<void> {
+    await this.quizImageClient.downloadAndValidateImageForDiscord(imageUrl, questionId, imageType);
+  }
+
+  /**
    * Generates a new answer object with a random UUID identifier.
    *
    * @param answerText - The text of the answer.

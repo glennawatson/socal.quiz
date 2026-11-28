@@ -1,17 +1,11 @@
 import type { IModalHandlerCommand } from "./discordCommand.interfaces.js";
+import { ModalBuilder, SlashCommandBuilder, type SlashCommandOptionsOnlyBuilder } from "@discordjs/builders";
 import {
-  ActionRowBuilder,
-  ModalBuilder,
-  SlashCommandBuilder,
-  type SlashCommandOptionsOnlyBuilder,
-  TextInputBuilder,
-} from "@discordjs/builders";
-import {
+  type APIApplicationCommandAutocompleteInteraction,
   type APIChatInputApplicationCommandInteraction,
+  type APICommandAutocompleteInteractionResponseCallbackData,
   type APIInteractionResponse,
-  type APIModalSubmissionComponent,
   type APIModalSubmitInteraction,
-  ComponentType,
   InteractionResponseType,
   TextInputStyle,
 } from "discord-api-types/v10";
@@ -20,43 +14,42 @@ import {
   generateErrorResponse,
   generateOptionMissingErrorResponse,
   getComponentValue,
-  getComponentValueNumber,
+  getIntegerOptionValue,
   getOptionValue,
 } from "../../util/interactionHelpers.js";
-import { createTextInput } from "../../util/commandHelpers.js";
+import { createImageUpload, createLabeledTextInput, getUploadedFileUrl } from "../../util/commandHelpers.js";
 import type { Question } from "../../question.interfaces.js";
+import type { Answer } from "../../answer.interfaces.js";
 import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.js";
 import { ImageType } from "../../util/IQuestionStorage.interfaces.js";
-import { throwError } from "../../util/errorHelpers.js";
 
-interface Inputs {
-  bankName: string | undefined;
-  questionText: string | undefined;
-  timeoutTimeSeconds: number | undefined;
-  imageUrl: string | undefined;
-  explanation: string | undefined;
-  explanationImageUrl: string | undefined;
-  correctAnswerIndex: string | undefined;
-}
+/** Discord shows at most this many answer buttons, so a question keeps at most this many answers. */
+const MaxAnswers = 6;
 
-/** Handles the /edit_question slash command and its modal submission to modify an existing question. */
+/**
+ * Handles /edit_question: picks a question by its number in the bank and opens a modal to change it.
+ *
+ * Discord modals hold at most five fields, so the modal covers the question, answers, correct answer,
+ * explanation and picture. The question time and explanation picture are edited in the web editor.
+ */
 export class EditQuestionCommand implements IModalHandlerCommand {
   public static readonly componentIds = {
-    bankName: "bankname",
     questionText: "questionText",
-    imageUrl: "imageUrl",
+    answers: "answers",
+    correctAnswerNumber: "correctAnswerNumber",
     explanation: "explanation",
-    explanationImageUrl: "explanationImageUrl",
-    timeoutTimeSeconds: "timeoutTimeSeconds",
-    correctAnswerIndex: "correctAnswerIndex",
+    image: "image",
   };
 
   public static readonly optionIds = {
     bankName: "bankname",
-    questionId: "questionid",
+    questionNumber: "question",
   };
 
+  public readonly name = "edit_question";
+
   private readonly questionStorage: IQuestionStorage;
+
   /**
    * @param questionStorage - The storage interface for managing questions.
    */
@@ -65,403 +58,221 @@ export class EditQuestionCommand implements IModalHandlerCommand {
   }
 
   /**
-   * Processes the submitted modal data, validates fields, and updates the question in storage.
-   *
-   * @param interaction - The modal submit interaction.
-   * @returns A promise that resolves to an ephemeral interaction response.
-   */
-  public async handleModalSubmit(
-      interaction: APIModalSubmitInteraction,
-  ): Promise<APIInteractionResponse> {
-    const guildId = interaction.guild_id;
-    if (!guildId) {
-      return createEphemeralResponse("Must have a valid guild id.");
-    }
-
-    const components = interaction.data.components;
-    const inputs = this.extractInputs(components);
-
-    const missingFieldMessage = this.getMissingFieldsMessage(inputs);
-    if (missingFieldMessage) {
-      return createEphemeralResponse(missingFieldMessage);
-    }
-
-    /* v8 ignore start -- correctAnswerIndex is validated by getMissingFieldsMessage */
-    const correctAnswerIndex = parseInt(inputs.correctAnswerIndex ?? "", 10);
-    /* v8 ignore stop */
-    const answersText = this.extractAnswersText(components);
-
-    if (this.isInvalidCorrectAnswerIndex(correctAnswerIndex, answersText.length)) {
-      return createEphemeralResponse(
-          `Invalid correct answer index. Please enter a number between 0 and ${answersText.length - 1}`,
-      );
-    }
-
-    try {
-      const customIdSuffix = interaction.data.custom_id.substring(this.name.length + 1);
-      const lastSeparator = customIdSuffix.lastIndexOf('_');
-      const questionId = lastSeparator >= 0 ? customIdSuffix.substring(0, lastSeparator) : undefined;
-      const bankName = lastSeparator >= 0 ? customIdSuffix.substring(lastSeparator + 1) : undefined;
-
-      if (questionId === undefined) {
-        return createEphemeralResponse("No valid question id defined.");
-      }
-
-      /* v8 ignore next 3 -- bankName and questionId are derived from the same condition so bankName cannot be undefined when questionId is defined */
-      if (bankName === undefined) {
-        return createEphemeralResponse("No valid bank name defined.");
-      }
-
-      const updatedQuestion = await this.getUpdatedQuestion(
-        questionId, guildId, inputs, answersText, correctAnswerIndex
-      );
-
-      const questionBank = await this.questionStorage.getQuestionBank(guildId, bankName);
-
-      // Find the index of the question to be updated
-      const questionIndex = questionBank.questions.findIndex(q => q.questionId === questionId);
-
-      if (questionIndex === -1) {
-        return createEphemeralResponse(`Question with ID ${questionId} not found.`);
-      }
-
-      // Replace the old question with the updated question
-      questionBank.questions[questionIndex] = updatedQuestion;
-
-      // Upsert the updated question bank
-      await this.questionStorage.upsertQuestionBank(questionBank);
-
-      return createEphemeralResponse(`Updated question in bank ${inputs.bankName}.`);
-    } catch (error) {
-      return generateErrorResponse(error as Error);
-    }
-  }
-
-  /**
-   * Extracts all form field values from the modal submission components into a structured object.
-   *
-   * @param components - The modal submission components.
-   * @returns The extracted input values.
-   */
-  private extractInputs(
-      components: APIModalSubmissionComponent[]
-  ): Inputs {
-    return {
-      bankName: getComponentValue(components, EditQuestionCommand.componentIds.bankName),
-      questionText: getComponentValue(components, EditQuestionCommand.componentIds.questionText),
-      timeoutTimeSeconds: getComponentValueNumber(components, EditQuestionCommand.componentIds.timeoutTimeSeconds),
-      imageUrl: getComponentValue(components, EditQuestionCommand.componentIds.imageUrl),
-      explanation: getComponentValue(components, EditQuestionCommand.componentIds.explanation),
-      explanationImageUrl: getComponentValue(components, EditQuestionCommand.componentIds.explanationImageUrl),
-      correctAnswerIndex: getComponentValue(components, EditQuestionCommand.componentIds.correctAnswerIndex),
-    };
-  }
-
-  /**
-   * Returns an error message if any required field is missing, or undefined if all are present.
-   *
-   * @param inputs - The extracted form inputs.
-   * @returns An error message string, or undefined if all fields are valid.
-   */
-  private getMissingFieldsMessage(inputs: Inputs): string | undefined {
-    if (!inputs.bankName) {
-      return "Bank name is missing.";
-    }
-    if (!inputs.questionText) {
-      return "Question text is missing.";
-    }
-    if (!inputs.correctAnswerIndex) {
-      return "Correct answer index is missing.";
-    }
-    return undefined;
-  }
-
-  /**
-   * Collects answer text values from modal components whose custom_id starts with "answer".
-   *
-   * @param components - The modal submission components.
-   * @returns An array of answer text strings.
-   */
-  private extractAnswersText(
-      components: APIModalSubmissionComponent[]
-  ): string[] {
-    const answersText: string[] = [];
-    components.forEach((component) => {
-      if (component.type === ComponentType.ActionRow && component.components[0]?.custom_id.startsWith("answer")) {
-        answersText.push(component.components[0].value);
-      }
-    });
-    return answersText;
-  }
-
-  /**
-   * Checks whether the correct answer index is out of bounds or not a number.
-   *
-   * @param correctAnswerIndex - The zero-based correct answer index.
-   * @param answersCount - The total number of answers.
-   * @returns True if the index is invalid.
-   */
-  private isInvalidCorrectAnswerIndex(
-      correctAnswerIndex: number,
-      answersCount: number
-  ): boolean {
-    return (
-        isNaN(correctAnswerIndex) ||
-        correctAnswerIndex < 0 ||
-        correctAnswerIndex >= answersCount
-    );
-  }
-
-  /**
-   * Fetches the existing question from storage and merges in the edited field values.
-   *
-   * @param questionId - The ID of the question to update.
-   * @param guildId - The ID of the guild.
-   * @param inputs - The extracted form inputs.
-   * @param answersText - The answer text values from the modal.
-   * @param correctAnswerIndex - The zero-based correct answer index.
-   * @returns A promise that resolves to the updated question.
-   */
-  private async getUpdatedQuestion(
-      questionId: string,
-      guildId: string,
-      inputs: Inputs,
-      answersText: string[],
-      correctAnswerIndex: number
-  ): Promise<Question> {
-    /* v8 ignore next 3 -- bankName is validated by getMissingFieldsMessage before this method is called */
-    if (!inputs.bankName) {
-      throw new Error("Bank name is required.");
-    }
-
-    const questionBank = await this.questionStorage.getQuestionBank(
-        guildId,
-        inputs.bankName
-    );
-
-    const questions = questionBank.questions;
-
-    const existingQuestion = questions.find(
-        (q) => q.questionId === questionId
-    );
-
-    if (!existingQuestion) {
-      throw new Error(`Question with ID ${questionId} not found.`);
-    }
-
-    const answers = existingQuestion.answers.map((answer, index) => {
-      /* v8 ignore next -- answersText length matches answers length so index is always in bounds */
-      const answerText =
-          answersText[index] ?? throwError("invalid answer text");
-      return {
-        answerId: answer.answerId,
-        answer: answerText,
-      };
-    });
-
-    const correctAnswer = answers[correctAnswerIndex];
-
-    return {
-      ...existingQuestion,
-      /* v8 ignore start -- validated inputs always have questionText and correctAnswer in range */
-      question: inputs.questionText ?? existingQuestion.question,
-      answers: answers,
-      correctAnswerId: correctAnswer?.answerId ?? existingQuestion.correctAnswerId,
-      /* v8 ignore stop */
-      questionShowTimeMs: (inputs.timeoutTimeSeconds ?? 20) * 1000,
-      imagePartitionKey: inputs.imageUrl
-          ? `${questionId}-${ImageType.Question}`
-          : existingQuestion.imagePartitionKey ?? undefined,
-      explanation: inputs.explanation,
-      explanationImagePartitionKey: inputs.explanationImageUrl
-          ? `${questionId}-${ImageType.Explanation}`
-          : existingQuestion.explanationImagePartitionKey ?? undefined,
-    };
-  }
-
-  /**
-   * Returns the slash command definition including bankname and questionid options.
+   * Returns the slash command definition: the bank, then the question number within it.
    *
    * @returns The slash command builder.
    */
   public data(): SlashCommandOptionsOnlyBuilder {
     return new SlashCommandBuilder()
-        .setName(this.name)
-        .setDescription("Edit a question")
-        .addStringOption((option) =>
-            option
-                .setName(EditQuestionCommand.optionIds.bankName)
-                .setDescription("The name of the question bank")
-                .setRequired(true)
-                .setAutocomplete(true),
-        )
-        .addStringOption((option) =>
-            option
-                .setName(EditQuestionCommand.optionIds.questionId)
-                .setDescription("The ID of the question")
-                .setRequired(true),
-        );
+      .setName(this.name)
+      .setDescription("Edit a question in a question bank")
+      .addStringOption((option) =>
+        option
+          .setName(EditQuestionCommand.optionIds.bankName)
+          .setDescription("The question bank")
+          .setRequired(true)
+          .setAutocomplete(true),
+      )
+      .addIntegerOption((option) =>
+        option
+          .setName(EditQuestionCommand.optionIds.questionNumber)
+          .setDescription("The question's number in the bank")
+          .setRequired(true)
+          .setMinValue(1)
+          .setAutocomplete(true),
+      );
   }
 
-  public name = "edit_question";
+  /**
+   * Suggests bank names, or the bank's questions by number and text.
+   *
+   * @param interaction - The autocomplete interaction.
+   * @returns Up to 25 choices.
+   */
+  public async handleAutocomplete(
+    interaction: APIApplicationCommandAutocompleteInteraction,
+  ): Promise<APICommandAutocompleteInteractionResponseCallbackData> {
+    const guildId = interaction.guild_id;
+    const options = interaction.data.options ?? [];
+    const focused = options.find((option) => "focused" in option && option.focused);
+    if (!guildId || !focused || !("value" in focused)) {
+      return { choices: [] };
+    }
+
+    const query = String(focused.value).toLowerCase();
+    if (focused.name === EditQuestionCommand.optionIds.bankName) {
+      const bankNames = await this.questionStorage.getQuestionBankNames(guildId);
+      const choices = bankNames
+        .filter((name) => name.toLowerCase().includes(query))
+        .slice(0, 25)
+        .map((name) => ({ name, value: name }));
+      return { choices };
+    }
+
+    const bankName = getOptionValue(options, EditQuestionCommand.optionIds.bankName);
+    if (!bankName) {
+      return { choices: [] };
+    }
+
+    const { questions } = await this.questionStorage.getQuestionBank(guildId, bankName);
+    const choices = questions
+      .map((question, index) => ({ name: `${index + 1}. ${question.question}`.slice(0, 100), value: index + 1 }))
+      .filter((choice) => choice.name.toLowerCase().includes(query))
+      .slice(0, 25);
+    return { choices };
+  }
 
   /**
-   * Looks up the question by ID and opens a pre-filled modal for editing.
+   * Finds the question and opens a modal pre-filled with it.
    *
    * @param interaction - The incoming chat command interaction.
-   * @returns A promise that resolves to a modal or ephemeral interaction response.
+   * @returns A promise that resolves to a modal, or an ephemeral error.
    */
-  public async execute(
-      interaction: APIChatInputApplicationCommandInteraction): Promise<APIInteractionResponse> {
+  public async execute(interaction: APIChatInputApplicationCommandInteraction): Promise<APIInteractionResponse> {
     try {
       const guildId = interaction.guild_id;
-
       if (!guildId) {
         return createEphemeralResponse("Must have a valid guild id.");
       }
 
-      const bankName = getOptionValue(
-          interaction.data.options,
-          EditQuestionCommand.optionIds.bankName,
-      );
-      const questionId = getOptionValue(
-          interaction.data.options,
-          EditQuestionCommand.optionIds.questionId,
-      );
-
+      const bankName = getOptionValue(interaction.data.options, EditQuestionCommand.optionIds.bankName);
       if (!bankName) {
-        return generateOptionMissingErrorResponse(
-            EditQuestionCommand.optionIds.bankName,
-        );
+        return generateOptionMissingErrorResponse(EditQuestionCommand.optionIds.bankName);
       }
 
-      if (!questionId) {
-        return generateOptionMissingErrorResponse(
-            EditQuestionCommand.optionIds.questionId,
-        );
+      const questionNumber = getIntegerOptionValue(interaction.data.options, EditQuestionCommand.optionIds.questionNumber);
+      if (questionNumber === undefined) {
+        return generateOptionMissingErrorResponse(EditQuestionCommand.optionIds.questionNumber);
       }
 
-      const questionBank = await this.questionStorage.getQuestionBank(guildId, bankName);
-
-      const questions = questionBank.questions;
-
-      const question = questions.find(
-          (quest) => quest.questionId === questionId,
-      );
-
+      const { questions } = await this.questionStorage.getQuestionBank(guildId, bankName);
+      const question = questions[questionNumber - 1];
       if (!question) {
         return createEphemeralResponse(
-            `No valid question found for bank name ${bankName} and question id ${questionId}.`,
+          `Bank ${bankName} has no question ${questionNumber}; it has ${questions.length}.`,
         );
       }
 
-      const modal = this.buildModal(questionId, bankName, question);
-
-      return {
-        type: InteractionResponseType.Modal,
-        data: modal.toJSON(),
-      };
+      return { type: InteractionResponseType.Modal, data: this.buildModal(bankName, question).toJSON() };
     } catch (error) {
       return generateErrorResponse(error as Error);
     }
   }
 
   /**
-   * Constructs a Discord modal pre-populated with the existing question data for editing.
+   * Builds the edit modal. Its custom ID carries the question ID and bank name for the submission.
    *
-   * @param questionId - The ID of the question being edited.
-   * @param bankName - The name of the question bank.
-   * @param question - The existing question data.
-   * @returns The constructed modal builder.
+   * @param bankName - The bank the question is in.
+   * @param question - The question being edited.
+   * @returns The modal.
    */
-  private buildModal(questionId: string, bankName: string, question: Question): ModalBuilder {
-    const modal = new ModalBuilder()
-        .setCustomId(this.name + "_" + questionId + "_" + bankName)
-        .setTitle("Edit Question");
-
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    modal.addComponents(
-        new ActionRowBuilder<TextInputBuilder>().addComponents(
-            createTextInput(
-                EditQuestionCommand.componentIds.questionText,
-                "Question Text",
-                TextInputStyle.Paragraph,
-                question.question,
-                true,
-            ),
+  private buildModal(bankName: string, question: Question): ModalBuilder {
+    const correctNumber = question.answers.findIndex((a) => a.answerId === question.correctAnswerId) + 1;
+    return new ModalBuilder()
+      .setCustomId(`${this.name}_${question.questionId}_${bankName}`.slice(0, 100))
+      .setTitle("Edit Question")
+      .addLabelComponents(
+        createLabeledTextInput(EditQuestionCommand.componentIds.questionText, "Question", TextInputStyle.Paragraph, {
+          value: question.question,
+        }),
+        createLabeledTextInput(EditQuestionCommand.componentIds.answers, "Answers", TextInputStyle.Paragraph, {
+          description: `One answer per line. Up to ${MaxAnswers}.`,
+          value: question.answers.map((a) => a.answer).join("\n"),
+        }),
+        createLabeledTextInput(
+          EditQuestionCommand.componentIds.correctAnswerNumber,
+          "Correct answer number",
+          TextInputStyle.Short,
+          { description: "Which line above is right, counting from 1.", value: correctNumber > 0 ? String(correctNumber) : "" },
         ),
-        new ActionRowBuilder<TextInputBuilder>().addComponents(
-            createTextInput(
-                EditQuestionCommand.componentIds.timeoutTimeSeconds,
-                "Question timeout time",
-                TextInputStyle.Short,
-                question.questionShowTimeMs.toString(),
-                false,
-            ),
+        createLabeledTextInput(EditQuestionCommand.componentIds.explanation, "Explanation", TextInputStyle.Paragraph, {
+          description: "Shown after the answer is revealed. Optional.",
+          value: question.explanation,
+          required: false,
+        }),
+        createImageUpload(
+          EditQuestionCommand.componentIds.image,
+          "New picture",
+          question.imagePartitionKey ? "Leave empty to keep the current picture." : "Optional image shown with the question.",
         ),
-        new ActionRowBuilder<TextInputBuilder>().addComponents(
-            createTextInput(
-                EditQuestionCommand.componentIds.imageUrl,
-                "Image URL (optional)",
-                TextInputStyle.Short,
-                question.imagePartitionKey ? undefined : "",
-                false,
-            ),
-        ),
-        new ActionRowBuilder<TextInputBuilder>().addComponents(
-            createTextInput(
-                EditQuestionCommand.componentIds.explanation,
-                "Explanation (Optional)",
-                TextInputStyle.Paragraph,
-                question.explanation ?? "",
-                false,
-            ),
-        ),
-        new ActionRowBuilder<TextInputBuilder>().addComponents(
-            createTextInput(
-                EditQuestionCommand.componentIds.explanationImageUrl,
-                "Explanation Image URL (optional)",
-                TextInputStyle.Short,
-                question.explanationImagePartitionKey ? undefined : "",
-                false,
-            ),
-        ),
-    );
-
-    // Add answer input components dynamically
-    question.answers.forEach((answer, index) => {
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      modal.addComponents(
-          new ActionRowBuilder<TextInputBuilder>().addComponents(
-              createTextInput(
-                  `answer_${answer.answerId}`,
-                  `Answer ${index + 1}`,
-                  TextInputStyle.Short,
-                  answer.answer,
-                  true,
-              ),
-          ),
       );
-    });
+  }
 
-    const answerIndex = question.answers.findIndex(
-        (x) => x.answerId === question.correctAnswerId,
-    );
+  /**
+   * Saves the edited question. Answers keep their IDs by position, so a reworded answer stays the same answer.
+   *
+   * @param interaction - The modal submit interaction.
+   * @returns A promise that resolves to an ephemeral interaction response.
+   */
+  public async handleModalSubmit(interaction: APIModalSubmitInteraction): Promise<APIInteractionResponse> {
+    const guildId = interaction.guild_id;
+    if (!guildId) {
+      return createEphemeralResponse("Must have a valid guild id.");
+    }
 
-    // Correct answer index (last row)
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    modal.addComponents(
-        new ActionRowBuilder<TextInputBuilder>().addComponents(
-            createTextInput(
-                EditQuestionCommand.componentIds.correctAnswerIndex,
-                "Correct Answer Index (0-based)",
-                TextInputStyle.Short,
-                answerIndex.toString(),
-                true,
-            ),
-        ),
-    );
+    // The custom ID is "edit_question_{questionId}_{bankName}". Question IDs are UUIDs without underscores,
+    // so the first underscore after the prefix ends the ID and the bank name may contain underscores.
+    const suffix = interaction.data.custom_id.slice(this.name.length + 1);
+    const separator = suffix.indexOf("_");
+    if (separator <= 0) {
+      return createEphemeralResponse("This edit form is missing its question. Run /edit_question again.");
+    }
+    const questionId = suffix.slice(0, separator);
+    const bankName = suffix.slice(separator + 1);
 
-    return modal;
+    const components = interaction.data.components;
+    const questionText = getComponentValue(components, EditQuestionCommand.componentIds.questionText)?.trim();
+    if (!questionText) {
+      return createEphemeralResponse("The question text is missing.");
+    }
+
+    const answerTexts = (getComponentValue(components, EditQuestionCommand.componentIds.answers) ?? "")
+      .split("\n")
+      .map((a) => a.trim())
+      .filter((a) => a.length > 0);
+    if (answerTexts.length < 2 || answerTexts.length > MaxAnswers) {
+      return createEphemeralResponse(`Give between 2 and ${MaxAnswers} answers, one per line.`);
+    }
+
+    const correctNumber = Number(getComponentValue(components, EditQuestionCommand.componentIds.correctAnswerNumber));
+    if (!Number.isInteger(correctNumber) || correctNumber < 1 || correctNumber > answerTexts.length) {
+      return createEphemeralResponse(`The correct answer number must be between 1 and ${answerTexts.length}.`);
+    }
+
+    try {
+      const bank = await this.questionStorage.getQuestionBank(guildId, bankName);
+      const index = bank.questions.findIndex((q) => q.questionId === questionId);
+      const existing = bank.questions[index];
+      if (!existing) {
+        return createEphemeralResponse(`That question is no longer in bank ${bankName}.`);
+      }
+
+      const answers: Answer[] = await Promise.all(
+        answerTexts.map(async (text, i) => {
+          const kept = existing.answers[i];
+          return kept ? { ...kept, answer: text } : await this.questionStorage.generateAnswer(text);
+        }),
+      );
+
+      const imageUrl = getUploadedFileUrl(interaction.data, EditQuestionCommand.componentIds.image);
+      if (imageUrl) {
+        await this.questionStorage.storeQuestionImage(imageUrl, questionId, ImageType.Question);
+      }
+
+      const explanation = getComponentValue(components, EditQuestionCommand.componentIds.explanation)?.trim();
+      bank.questions[index] = {
+        ...existing,
+        question: questionText,
+        answers,
+        correctAnswerId: answers[correctNumber - 1]?.answerId ?? existing.correctAnswerId,
+        explanation: explanation === "" ? undefined : explanation,
+        imagePartitionKey: imageUrl ? `${questionId}-question` : existing.imagePartitionKey,
+      };
+
+      await this.questionStorage.upsertQuestionBank(bank);
+      return createEphemeralResponse(`Updated question ${index + 1} in bank ${bankName}.`);
+    } catch (error) {
+      return generateErrorResponse(error as Error);
+    }
   }
 }

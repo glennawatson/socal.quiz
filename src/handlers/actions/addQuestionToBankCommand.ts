@@ -7,20 +7,24 @@ import {
   TextInputStyle,
 } from "discord-api-types/v10";
 import {
-  ActionRowBuilder,
   ModalBuilder,
   SlashCommandBuilder,
   type SlashCommandOptionsOnlyBuilder,
-  TextInputBuilder,
 } from "@discordjs/builders";
+import { RestError } from "@azure/data-tables";
 import {
   createEphemeralResponse,
   generateErrorResponse,
   getComponentValue,
 } from "../../util/interactionHelpers.js";
-import { createTextInput } from "../../util/commandHelpers.js";
+import {
+  createImageUpload,
+  createLabeledTextInput,
+  getUploadedFileUrl,
+} from "../../util/commandHelpers.js";
 import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.js";
 import type { Answer } from "../../answer.interfaces.js";
+import type { QuestionBank } from "../../questionBank.interfaces.js";
 
 /** Handles the /add_question_to_bank slash command and its modal submission to add a new question to a bank. */
 export class AddQuestionToBankCommand implements IModalHandlerCommand {
@@ -29,6 +33,9 @@ export class AddQuestionToBankCommand implements IModalHandlerCommand {
     questionText: "questionText",
     answers: "answers",
     correctAnswerIndex: "correctAnswerIndex",
+    /** The image upload field. */
+    image: "image",
+    /** A pasted image URL, from modals sent before the upload field existed. */
     imageUrl: "imageUrl",
   };
 
@@ -71,48 +78,37 @@ export class AddQuestionToBankCommand implements IModalHandlerCommand {
 
     const modal = new ModalBuilder()
       .setCustomId(this.name)
-      .setTitle("Add Question to Bank");
-
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    modal.addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        createTextInput(
+      .setTitle("Add Question to Bank")
+      .addLabelComponents(
+        createLabeledTextInput(
           AddQuestionToBankCommand.componentIds.bankName,
-          "Question Bank Name",
+          "Question bank",
           TextInputStyle.Short,
+          { description: "A new name starts a new bank." },
         ),
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        createTextInput(
+        createLabeledTextInput(
           AddQuestionToBankCommand.componentIds.questionText,
-          "Question Text",
+          "Question",
           TextInputStyle.Paragraph,
         ),
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        createTextInput(
+        createLabeledTextInput(
           AddQuestionToBankCommand.componentIds.answers,
-          "Answers (comma-separated)",
+          "Answers",
           TextInputStyle.Paragraph,
+          { description: "One answer per line, or separated by commas. Up to 6." },
         ),
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        createTextInput(
+        createLabeledTextInput(
           AddQuestionToBankCommand.componentIds.correctAnswerIndex,
-          "Correct Answer Index (1-based)",
+          "Correct answer number",
           TextInputStyle.Short,
+          { description: "Which answer is right, counting from 1." },
         ),
-      ),
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        createTextInput(
-          AddQuestionToBankCommand.componentIds.imageUrl,
-          "Image URL (optional)",
-          TextInputStyle.Short,
-          undefined,
-          false,
+        createImageUpload(
+          AddQuestionToBankCommand.componentIds.image,
+          "Picture",
+          "Optional image shown with the question.",
         ),
-      ),
-    );
+      );
 
     return {
       type: InteractionResponseType.Modal,
@@ -158,12 +154,10 @@ export class AddQuestionToBankCommand implements IModalHandlerCommand {
       );
     }
 
-    const imageUrl = getComponentValue(
-      components,
-      AddQuestionToBankCommand.componentIds.imageUrl,
-    );
+    const imageUrl =
+      getUploadedFileUrl(interaction.data, AddQuestionToBankCommand.componentIds.image) ??
+      getComponentValue(components, AddQuestionToBankCommand.componentIds.imageUrl);
 
-    // Parse comma-separated answers
     const answersRaw = getComponentValue(
       components,
       AddQuestionToBankCommand.componentIds.answers,
@@ -173,8 +167,9 @@ export class AddQuestionToBankCommand implements IModalHandlerCommand {
       return createEphemeralResponse("Must specify at least one answer.");
     }
 
+    // One answer per line, or comma-separated on one line.
     const answerTexts = answersRaw
-      .split(",")
+      .split(answersRaw.includes("\n") ? "\n" : ",")
       .map((a) => a.trim())
       .filter((a) => a.length > 0);
 
@@ -224,7 +219,7 @@ export class AddQuestionToBankCommand implements IModalHandlerCommand {
         20000,
         imageUrl);
 
-      const questionBank = await this.questionStorage.getQuestionBank(guildId, bankName);
+      const questionBank = await this.getOrCreateBank(guildId, bankName);
 
       questionBank.questions = questionBank.questions.concat([newQuestion]);
 
@@ -239,6 +234,24 @@ export class AddQuestionToBankCommand implements IModalHandlerCommand {
           `Failed to add question to bank ${bankName}: An unknown error occurred.`,
         );
       }
+    }
+  }
+
+  /**
+   * Loads a bank, or starts an empty one if the name is new.
+   *
+   * @param guildId - The guild.
+   * @param bankName - The bank name.
+   * @returns The existing bank, or a new empty one.
+   */
+  private async getOrCreateBank(guildId: string, bankName: string): Promise<QuestionBank> {
+    try {
+      return await this.questionStorage.getQuestionBank(guildId, bankName);
+    } catch (error) {
+      if (error instanceof RestError && error.statusCode === 404) {
+        return { guildId, name: bankName, questions: [] };
+      }
+      throw error;
     }
   }
 }

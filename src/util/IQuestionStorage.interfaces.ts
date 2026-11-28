@@ -69,6 +69,16 @@ export interface IQuestionStorage {
    * @returns A promise that resolves when the questions are upserted.
    */
   upsertQuestionBank(questionBank: QuestionBank) : Promise<void>;
+
+  /**
+   * Downloads an image, checks it is one Discord can show, and stores it for a question.
+   *
+   * @param imageUrl - Where to download the image from, such as a Discord attachment URL.
+   * @param questionId - The question the image belongs to.
+   * @param imageType - Whether the image goes with the question or its explanation.
+   * @returns A promise that resolves when the image is stored.
+   */
+  storeQuestionImage(imageUrl: string, questionId: string, imageType: ImageType): Promise<void>;
 }
 
 /**

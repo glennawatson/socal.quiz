@@ -72,23 +72,21 @@ export function createEphemeralResponse(
 
 /**
  * Extracts a text input value from a modal submission's components by custom ID.
- * Searches through action rows to find the matching component.
+ * Reads Label components (the current modal layout) and action rows (from modals sent before it).
  *
  * @param components - The modal submission components to search.
  * @param customId - The custom ID to match.
- * @returns The value of the matching component, or undefined if not found.
+ * @returns The value of the matching text input, or undefined if not found.
  */
 export function getComponentValue(
   components: APIModalSubmissionComponent[],
   customId: string,
 ): string | undefined {
   for (const row of components) {
-    /* v8 ignore next -- Discord modal submissions always contain ActionRow components */
-    if (row.type === ComponentType.ActionRow) {
-      for (const component of row.components) {
-        if (component.custom_id === customId) {
-          return component.value;
-        }
+    const inputs = row.type === ComponentType.Label ? [row.component] : row.type === ComponentType.ActionRow ? row.components : [];
+    for (const component of inputs) {
+      if (component.custom_id === customId && component.type === ComponentType.TextInput) {
+        return component.value;
       }
     }
   }

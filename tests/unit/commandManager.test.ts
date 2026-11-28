@@ -557,6 +557,31 @@ describe("CommandManager", () => {
       expect(allowed).toEqual(createEphemeralResponse("ran"));
     });
 
+    it("should route a modal whose custom ID carries data to its command and check quizmaster access", async () => {
+      const handleModalSubmit = vi.fn().mockResolvedValue(createEphemeralResponse("edited"));
+      const editCommand = {
+        data: () => new SlashCommandBuilder().setName("edit_question").setDescription("edit"),
+        execute: vi.fn(),
+        handleModalSubmit,
+        name: "edit_question",
+      };
+      commandManager.registerCommand(editCommand);
+      commandManager.registerCommand({ ...editCommand, name: "edit", handleModalSubmit: vi.fn() });
+
+      const modal = (permissions: string) =>
+        ({
+          type: InteractionType.ModalSubmit,
+          guild_id: "guild1",
+          data: { custom_id: "edit_question_q-1_my_bank", components: [] },
+          member: { user: { id: "u" }, roles: [], permissions },
+        }) as any;
+
+      expect(await commandManager.handleInteraction(modal("0"))).toEqual(createEphemeralResponse(quizMasterDenied));
+      expect(handleModalSubmit).not.toHaveBeenCalled();
+
+      expect(await commandManager.handleInteraction(modal((1n << 5n).toString()))).toEqual(createEphemeralResponse("edited"));
+    });
+
     it("should let anyone use commands that are not restricted", async () => {
       const command = registerStub("open_command");
 
