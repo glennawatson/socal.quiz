@@ -51,7 +51,8 @@ export function createImageUpload(customId: string, label: string, description: 
     .setLabel(label)
     .setDescription(description)
     .setFileUploadComponent(
-      new FileUploadBuilder().setCustomId(customId).setMinValues(0).setMaxValues(1).setRequired(false),
+      // file_types only filters by extension; the file is still checked when it is downloaded.
+      new FileUploadBuilder().setCustomId(customId).setMinValues(0).setMaxValues(1).setRequired(false).setFileTypes("image"),
     );
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ComponentType, TextInputStyle } from "discord-api-types/v10";
-import { createImageUpload, createLabeledTextInput, getUploadedFileUrl } from "../../src/util/commandHelpers.ts";
+import { createImageUpload, createLabeledTextInput, getUploadedFileUrl, ModalLimits } from "../../src/util/commandHelpers.ts";
 import { getComponentValue } from "../../src/util/interactionHelpers.ts";
 
 describe("commandHelpers", () => {
@@ -26,7 +26,7 @@ describe("commandHelpers", () => {
     expect(json.component.required).toBe(true);
   });
 
-  it("creates an optional single-file image upload", () => {
+  it("creates an optional single-file upload that only offers images", () => {
     const json = createImageUpload("image", "Picture", "Optional").toJSON() as any;
     expect(json.label).toBe("Picture");
     expect(json.component).toEqual({
@@ -35,7 +35,24 @@ describe("commandHelpers", () => {
       min_values: 0,
       max_values: 1,
       required: false,
+      file_types: ["image"],
     });
+  });
+
+  it("keeps labels, descriptions and pre-filled values within Discord's modal limits", () => {
+    const json = createLabeledTextInput("q", "L".repeat(60), TextInputStyle.Paragraph, {
+      description: "D".repeat(150),
+      value: "V".repeat(5000),
+    }).toJSON() as any;
+    expect(json.label).toHaveLength(ModalLimits.Label);
+    expect(json.description).toHaveLength(ModalLimits.Description);
+    expect(json.component.value).toHaveLength(ModalLimits.Value);
+  });
+
+  it("caps the answer length and a pre-filled value to it", () => {
+    const json = createLabeledTextInput("a", "Answer", TextInputStyle.Short, { value: "x".repeat(300), maxLength: 200 }).toJSON() as any;
+    expect(json.component.max_length).toBe(200);
+    expect(json.component.value).toHaveLength(200);
   });
 
   describe("getUploadedFileUrl", () => {
