@@ -73,6 +73,20 @@ The bot's messages to players are in English, Spanish, French or German, followi
 
 Quizmasters are members of a Discord role chosen with `/set_quizmaster_role` or on the website's settings page. When the bot first joins a server it uses an existing "Quiz Master" (or older "QuizAdmin") role, or creates a "Quiz Master" role. The server owner and anyone with Manage Server are always quizmasters. Only server managers can change which role it is.
 
+## Bot permissions
+
+Invite the bot with the `bot` and `applications.commands` scopes. Set the application's Interactions Endpoint URL to the deployed `interactions` function, since the bot gets everything over HTTP and never opens a gateway connection.
+
+| Permission | Why |
+|---|---|
+| View Channels, Send Messages | Post questions, reveals and results in the quiz channel, or in a voice channel's chat |
+| Embed Links | Show question pictures and "Did you know?" cards |
+| Manage Roles | Create the "Quiz Master" role on joining, and hand the champion role to each game's winners. The bot's own role must sit above both roles |
+| Create Events | Create a Discord event for each scheduled quiz (optional) |
+| Connect | Hold a scheduled quiz's event in a voice channel |
+
+A scheduled event in a stage channel also needs Manage Channels, Mute Members and Move Members. Without them the bot creates an external event that names the stage instead.
+
 ## Discord Slash Commands
 
 Commands with a bank name option support autocomplete.
