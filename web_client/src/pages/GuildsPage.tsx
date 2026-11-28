@@ -1,70 +1,76 @@
-import { useNavigate } from "react-router";
+import { Link } from "react-router";
+import { ArrowUpIcon, ChevronRightIcon } from "lucide-react";
 import { useGuilds } from "@/api/hooks";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { useAuth } from "@/auth/AuthProvider";
+import { PageHeader } from "@/components/PageHeader";
+import { EmptyState } from "@/components/EmptyState";
+import { GuildAvatar } from "@/components/GuildAvatar";
+import { seedGradient } from "@/lib/quiz";
 
+/** The home page: the servers the user shares with the quiz bot. */
 export function GuildsPage() {
+  const { user } = useAuth();
   const { data: guilds, isLoading, error } = useGuilds();
-  const navigate = useNavigate();
-
-  if (isLoading) {
-    return <p className="text-muted-foreground">Loading guilds...</p>;
-  }
-
-  if (error) {
-    return <p className="text-destructive">Failed to load guilds: {error.message}</p>;
-  }
-
-  if (!guilds?.length) {
-    return (
-      <div className="text-center py-12">
-        <h2 className="text-xl font-semibold mb-2">No guilds found</h2>
-        <p className="text-muted-foreground">
-          The bot must be added to a server you have access to.
-        </p>
-      </div>
-    );
-  }
 
   return (
     <div>
-      <h1 className="text-2xl font-bold mb-6">Your Servers</h1>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {guilds.map((guild) => (
-          <Card key={guild.id} className="hover:border-primary/50 transition-colors">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <div className="flex items-center gap-3">
-                {guild.icon ? (
-                  <img
-                    src={`https://cdn.discordapp.com/icons/${guild.id}/${guild.icon}.png?size=48`}
-                    alt=""
-                    className="w-10 h-10 rounded-full"
-                  />
-                ) : (
-                  <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-sm font-medium">
-                    {guild.name.charAt(0)}
-                  </div>
-                )}
-                <div>
-                  <CardTitle className="text-base">{guild.name}</CardTitle>
-                  <CardDescription className="text-xs">{guild.id}</CardDescription>
-                </div>
-              </div>
-              <Button
-                size="sm"
-                onClick={() => void navigate(`/guilds/${guild.id}/banks`)}
+      <PageHeader
+        title={user ? `Welcome back, ${user.username}` : "Your servers"}
+        subtitle="Pick a server to edit its question banks, rounds and quiz settings."
+      />
+
+      <div className="px-6 py-8 lg:px-10">
+        {isLoading && <CardSkeletons />}
+        {error && <p className="text-destructive">Could not load your servers: {error.message}</p>}
+
+        {guilds?.length === 0 && (
+          <EmptyState illustration="empty-servers" title="No servers yet">
+            The quiz bot isn&apos;t in any server you can manage. Invite it to your server, then come back here.
+          </EmptyState>
+        )}
+
+        {guilds && guilds.length > 0 && (
+          <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+            {guilds.map((guild) => (
+              <Link
+                key={guild.id}
+                to={`/guilds/${guild.id}/banks`}
+                className="lift group overflow-hidden rounded-[1.75rem] border bg-card"
               >
-                Manage
-              </Button>
-            </CardHeader>
-          </Card>
-        ))}
+                <div className="h-20" style={{ background: seedGradient(guild.id) }} />
+                <div className="-mt-8 flex items-end gap-4 px-5 pb-5">
+                  <div className="rounded-[1.1rem] bg-card p-1">
+                    <GuildAvatar guild={guild} size="lg" />
+                  </div>
+                  <div className="min-w-0 flex-1 pb-1">
+                    <div className="truncate font-display text-lg font-semibold">{guild.name}</div>
+                    <div className="text-sm text-muted-foreground">Open question banks</div>
+                  </div>
+                  <ChevronRightIcon className="mb-2 size-5 text-muted-foreground transition group-hover:translate-x-1 group-hover:text-primary" />
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+
+        {guilds && guilds.length > 0 && (
+          <p className="mt-8 flex items-center gap-2 text-sm text-muted-foreground">
+            <ArrowUpIcon className="size-4" />
+            Servers also live in the sidebar, so you can jump between them any time.
+          </p>
+        )}
       </div>
+    </div>
+  );
+}
+
+/** Placeholder cards shown while the servers load. */
+export function CardSkeletons({ count = 3 }: { count?: number }) {
+  return (
+    <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} className="h-36 animate-pulse rounded-[1.75rem] bg-surface-high" />
+      ))}
     </div>
   );
 }

@@ -15,7 +15,8 @@ import type { Question } from "../question.interfaces.js";
 import type { IQuizImageStorage } from "../util/IQuizImageStorage.interfaces.js";
 import type { QuestionBank } from "../questionBank.interfaces.js";
 
-import type { AnswerRequestBody } from "../../shared/api.interfaces.js";
+import type { AnswerRequestBody, QuestionBankView, QuestionView } from "../../shared/api.interfaces.js";
+import { RestError } from "@azure/data-tables";
 
 /** Extends Question with optional image URLs and answer bodies for the HTTP request payload. */
 interface QuestionRequestBody extends Question {
@@ -190,8 +191,82 @@ export async function deleteQuestionBankHandler(
 }
 
 /**
- * Retrieves a question bank for the authenticated guild by bank name and question ID.
- * Requires "bankname" and "questionId" query parameters.
+ * Signs a stored image's URL so the web editor can show it, or gives up quietly if it cannot.
+ *
+ * @param hasImage - Whether the item has a stored image.
+ * @param sign - Creates the signed URL.
+ * @returns The signed URL, or undefined.
+ */
+async function previewUrl(hasImage: unknown, sign: () => Promise<string>): Promise<string | undefined> {
+  if (!hasImage) {
+    return undefined;
+  }
+
+  try {
+    return await sign();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Adds signed preview URLs for a bank's stored images, so the web editor can show them.
+ *
+ * @param bank - The stored bank.
+ * @param imageStorage - Where the images are stored.
+ * @returns The bank with preview URLs.
+ */
+export async function toQuestionBankView(bank: QuestionBank, imageStorage: IQuizImageStorage): Promise<QuestionBankView> {
+  const questions: QuestionView[] = await Promise.all(
+    bank.questions.map(async (question) => ({
+      ...question,
+      imagePreviewUrl: await previewUrl(question.imagePartitionKey, () =>
+        imageStorage.getQuestionImagePresignedUrl(question.questionId),
+      ),
+      explanationImagePreviewUrl: await previewUrl(question.explanationImagePartitionKey, () =>
+        imageStorage.getExplanationImagePresignedUrl(question.questionId),
+      ),
+      answers: await Promise.all(
+        question.answers.map(async (answer) => ({
+          ...answer,
+          imagePreviewUrl: await previewUrl(answer.imagePartitionKey, () =>
+            imageStorage.getAnswerImagePresignedUrl(question.questionId, answer.answerId),
+          ),
+        })),
+      ),
+    })),
+  );
+
+  return { ...bank, questions };
+}
+
+/**
+ * Drops the upload and preview fields from a question before it is stored: uploads are already in blob
+ * storage by then, a `data:` URL can be megabytes, and preview links expire.
+ *
+ * @param question - The question from the request.
+ * @returns The question to store.
+ */
+export function toStoredQuestion(question: QuestionRequestBody): Question {
+  return {
+    questionId: question.questionId,
+    question: question.question,
+    answers: question.answers.map((answer) => ({
+      answerId: answer.answerId,
+      answer: answer.answer,
+      imagePartitionKey: answer.imagePartitionKey,
+    })),
+    correctAnswerId: question.correctAnswerId,
+    questionShowTimeMs: question.questionShowTimeMs,
+    imagePartitionKey: question.imagePartitionKey,
+    explanation: question.explanation,
+    explanationImagePartitionKey: question.explanationImagePartitionKey,
+  };
+}
+
+/**
+ * Retrieves a question bank for the authenticated guild, with preview links for its images.
+ * Requires the "bankname" query parameter.
  *
  * @param req - The incoming HTTP request.
  * @param context - The Azure Functions invocation context.
@@ -209,27 +284,32 @@ export async function getQuestionBankHandler(
   const questionStorage = Config.questionStorage;
 
   const bankName: string | null = req.query.get("bankname");
-  const questionId: string | null = req.query.get("questionId");
 
-  if (!bankName || !questionId) {
+  if (!bankName) {
     return {
       status: 400,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify("Required fields: bankName, questionId"),
+      body: JSON.stringify("Required field: bankname"),
     };
   }
 
   try {
-    const question = await questionStorage.getQuestionBank(
-      guildId,
-      bankName);
+    const bank = await questionStorage.getQuestionBank(guildId, bankName);
 
     return {
       status: 200,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(question),
+      body: JSON.stringify(await toQuestionBankView(bank, Config.imageStorage)),
     };
   } catch (error) {
+    if (error instanceof RestError && error.statusCode === 404) {
+      return {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(`There is no question bank called ${bankName}`),
+      };
+    }
+
     context.error(`Could not get the question ${String(error)}`);
     return {
       status: 500,
@@ -294,7 +374,11 @@ export async function upsertQuestionBankHandler(
       };
     }
 
-    await questionStorage.upsertQuestionBank(requestBody);
+    await questionStorage.upsertQuestionBank({
+      guildId: requestBody.guildId,
+      name: requestBody.name,
+      questions: requestBody.questions.map(toStoredQuestion),
+    });
 
     return {
       status: 200,

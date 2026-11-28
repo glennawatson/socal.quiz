@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { HttpRequest, InvocationContext } from "@azure/functions";
+import { RestError } from "@azure/data-tables";
 import { Config } from "@src/util/config.js";
 import { QuestionStorage } from "@src/util/questionStorage.js";
 import { QuizImageStorage } from "@src/util/quizImageStorage.js";
@@ -186,7 +187,7 @@ describe("Question Handlers", () => {
       expect(response.status).toBe(401);
     });
 
-    it("should return 400 if bankName or questionId is missing", async () => {
+    it("should return 400 if bankName is missing", async () => {
       mockHttpRequest.query.delete("bankname");
 
       const response = await getQuestionBankHandler(
@@ -195,16 +196,63 @@ describe("Question Handlers", () => {
       );
 
       expect(response.status).toBe(400);
-      expect(response.body).toBe(
-        JSON.stringify("Required fields: bankName, questionId"),
-      );
+      expect(response.body).toBe(JSON.stringify("Required field: bankname"));
+    });
+
+    it("should not need a question id", async () => {
+      mockHttpRequest.query.delete("questionId");
+      (mockQuestionStorage.getQuestionBank as any).mockResolvedValue({ name: "b", guildId: "g", questions: [] });
+
+      const response = await getQuestionBankHandler(mockHttpRequest, mockInvocationContext);
+
+      expect(response.status).toBe(200);
+    });
+
+    it("should return 404 for a bank that does not exist", async () => {
+      (mockQuestionStorage.getQuestionBank as any).mockRejectedValue(new RestError("Not Found", { statusCode: 404 }));
+
+      const response = await getQuestionBankHandler(mockHttpRequest, mockInvocationContext);
+
+      expect(response.status).toBe(404);
+    });
+
+    it("should add signed preview links for stored images and skip ones that cannot be signed", async () => {
+      (mockQuestionStorage.getQuestionBank as any).mockResolvedValue({
+        name: "b",
+        guildId: "g",
+        questions: [
+          {
+            questionId: "q1",
+            question: "?",
+            correctAnswerId: "a1",
+            questionShowTimeMs: 1000,
+            imagePartitionKey: "q1-question",
+            explanationImagePartitionKey: "q1-explanation",
+            answers: [
+              { answerId: "a1", answer: "A", imagePartitionKey: "a1-img" },
+              { answerId: "a2", answer: "B" },
+            ],
+          },
+        ],
+      });
+      mockImageStorage.getQuestionImagePresignedUrl = vi.fn().mockResolvedValue("https://q");
+      mockImageStorage.getExplanationImagePresignedUrl = vi.fn().mockRejectedValue(new Error("no blob"));
+      mockImageStorage.getAnswerImagePresignedUrl = vi.fn().mockResolvedValue("https://a1");
+      (Config as any).imageStorage = mockImageStorage;
+
+      const response = await getQuestionBankHandler(mockHttpRequest, mockInvocationContext);
+      const question = JSON.parse(response.body as string).questions[0];
+
+      expect(question.imagePreviewUrl).toBe("https://q");
+      expect(question.explanationImagePreviewUrl).toBeUndefined();
+      expect(question.answers.map((a: any) => a.imagePreviewUrl)).toEqual(["https://a1", undefined]);
     });
 
     it("should return 200 if question bank is retrieved successfully", async () => {
       const mockQuestionBank = {
         name: "testBank",
         guildId: "testGuildId",
-        questions: [{ questionId: "testQuestionId", question: "testQuestion" }],
+        questions: [{ questionId: "testQuestionId", question: "testQuestion", answers: [] }],
       };
       (mockQuestionStorage.getQuestionBank as any).mockResolvedValue(mockQuestionBank);
 
@@ -544,6 +592,48 @@ describe("Question Handlers", () => {
       );
 
       expect(response.status).toBe(400);
+    });
+
+    it("should store uploaded images and drop the upload and preview fields", async () => {
+      (mockImageStorage.downloadAndValidateImageForDiscord as any).mockResolvedValue("q1-QuestionImage");
+      (mockImageStorage.downloadAndValidateAnswerImage as any).mockResolvedValue("q1-a1");
+      (mockQuestionStorage.upsertQuestionBank as any).mockResolvedValue(undefined);
+      mockHttpRequest = createMockHttpRequest({}, {
+        guildId: "testGuildId",
+        name: "bank",
+        questions: [
+          {
+            questionId: "q1",
+            question: "?",
+            imageUrl: "data:image/png;base64,AAAA",
+            imagePreviewUrl: "https://old-preview",
+            answers: [{ answerId: "a1", answer: "A", imageUrl: "data:image/png;base64,BBBB", imagePreviewUrl: "https://x" }],
+            correctAnswerId: "a1",
+            questionShowTimeMs: 20000,
+          },
+        ],
+      });
+
+      const response = await upsertQuestionBankHandler(mockHttpRequest, mockInvocationContext);
+
+      expect(response.status).toBe(200);
+      expect(mockQuestionStorage.upsertQuestionBank).toHaveBeenCalledWith({
+        guildId: "testGuildId",
+        name: "bank",
+        questions: [
+          {
+            questionId: "q1",
+            question: "?",
+            imagePartitionKey: "q1-QuestionImage",
+            answers: [{ answerId: "a1", answer: "A", imagePartitionKey: "q1-a1" }],
+            correctAnswerId: "a1",
+            questionShowTimeMs: 20000,
+          },
+        ],
+      });
+      const stored = JSON.stringify((mockQuestionStorage.upsertQuestionBank as any).mock.calls.at(-1)[0]);
+      expect(stored).not.toContain("data:");
+      expect(stored).not.toContain("Preview");
     });
   });
 

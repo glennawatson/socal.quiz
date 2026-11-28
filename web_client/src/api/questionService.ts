@@ -1,4 +1,4 @@
-import type { QuestionBank, QuestionBankRequestBody, UpsertResult } from "@shared/index";
+import type { QuestionBankView, QuestionBankRequestBody, UpsertResult } from "@shared/index";
 import { apiFetch } from "./client";
 
 export interface Guild {
@@ -38,8 +38,8 @@ export async function getQuestionBankNames(guildId: string): Promise<string[]> {
 export async function getQuestionBank(
   guildId: string,
   bankName: string,
-): Promise<QuestionBank> {
-  return apiFetch<QuestionBank>(
+): Promise<QuestionBankView> {
+  return apiFetch<QuestionBankView>(
     `/api/getQuestionBank?guildId=${encodeURIComponent(guildId)}&bankname=${encodeURIComponent(bankName)}`,
   );
 }

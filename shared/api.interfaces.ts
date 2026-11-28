@@ -7,7 +7,7 @@ import type { QuestionBank } from "./questionBank.interfaces.js";
  * Extends {@link Answer} with an optional image URL for upload.
  */
 export interface AnswerRequestBody extends Answer {
-  /** Optional URL of an image to download and associate with this answer. */
+  /** Optional URL of a new image to store for this answer; a `data:` URL holds an uploaded file. */
   imageUrl?: string | undefined;
 }
 
@@ -17,10 +17,10 @@ export interface AnswerRequestBody extends Answer {
  * and uses {@link AnswerRequestBody} for its answers.
  */
 export interface QuestionRequestBody extends Omit<Question, "answers"> {
-  /** Optional URL of an image to download and associate with this question. */
-  imageUrl?: string;
-  /** Optional URL of an explanation image to download and associate with this question. */
-  explanationImageUrl?: string;
+  /** Optional URL of a new question image; a `data:` URL holds an uploaded file. */
+  imageUrl?: string | undefined;
+  /** Optional URL of a new explanation image; a `data:` URL holds an uploaded file. */
+  explanationImageUrl?: string | undefined;
   /** The list of answers for this question, each potentially including an image URL. */
   answers: AnswerRequestBody[];
 }
@@ -32,6 +32,28 @@ export interface QuestionRequestBody extends Omit<Question, "answers"> {
 export interface QuestionBankRequestBody extends QuestionBank {
   /** The list of questions in this bank, using the API request body format. */
   questions: QuestionRequestBody[];
+}
+
+/** An answer as the web editor loads it, with a viewable link to its stored image. */
+export interface AnswerView extends Answer {
+  /** A short-lived signed URL for the stored image, if the answer has one. */
+  imagePreviewUrl?: string | undefined;
+}
+
+/** A question as the web editor loads it, with viewable links to its stored images. */
+export interface QuestionView extends Omit<Question, "answers"> {
+  /** A short-lived signed URL for the stored question image, if any. */
+  imagePreviewUrl?: string | undefined;
+  /** A short-lived signed URL for the stored explanation image, if any. */
+  explanationImagePreviewUrl?: string | undefined;
+  /** The answers, with their image links. */
+  answers: AnswerView[];
+}
+
+/** A question bank as the web editor loads it. */
+export interface QuestionBankView extends Omit<QuestionBank, "questions"> {
+  /** The questions, with their image links. */
+  questions: QuestionView[];
 }
 
 /** A Discord role the quizmaster role can be chosen from. */

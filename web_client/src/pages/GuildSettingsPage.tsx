@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router";
-import { useGuildConfig, useGuildRoles, useUpsertGuildConfig } from "@/api/hooks";
+import { useGuildConfig, useGuildRoles, useGuilds, useUpsertGuildConfig } from "@/api/hooks";
 import type {
   GuildQuizConfig,
   InterQuestionMessage,
@@ -16,14 +16,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb";
+import { toast } from "sonner";
+import { PageHeader } from "@/components/PageHeader";
+import { GuildAvatar } from "@/components/GuildAvatar";
 import {
   Select,
   SelectContent,
@@ -37,6 +32,8 @@ export function GuildSettingsPage() {
   const guildId = rawGuildId ?? "";
   const { data: existingConfig, isLoading } = useGuildConfig(guildId);
   const { data: guildRoles } = useGuildRoles(guildId);
+  const { data: guilds } = useGuilds();
+  const guild = guilds?.find((g) => g.id === guildId);
   const upsertMutation = useUpsertGuildConfig(guildId);
   const [quizMasterRoleId, setQuizMasterRoleId] = useState<string | undefined>(undefined);
 
@@ -84,7 +81,10 @@ export function GuildSettingsPage() {
       interQuestionMessages,
       quizMasterRoleId,
     };
-    upsertMutation.mutate(config);
+    upsertMutation.mutate(config, {
+      onSuccess: () => toast.success("Settings saved"),
+      onError: (error) => toast.error("Couldn't save the settings", { description: error.message }),
+    });
   }, [
     guildId,
     advanceMode,
@@ -131,32 +131,23 @@ export function GuildSettingsPage() {
   }, []);
 
   if (isLoading) {
-    return <p className="text-muted-foreground">Loading settings...</p>;
+    return <div className="m-10 h-96 animate-pulse rounded-[1.75rem] bg-surface-high" />;
   }
 
   return (
     <div>
-      <Breadcrumb className="mb-4">
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink href="/">Servers</BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbLink href={`/guilds/${guildId}/banks`}>
-              Question Banks
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage>Settings</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
+      <PageHeader
+        crumbs={[
+          { label: "Servers", to: "/" },
+          { label: guild?.name ?? "Server", to: `/guilds/${guildId}/banks` },
+          { label: "Settings" },
+        ]}
+        leading={guild && <GuildAvatar guild={guild} size="lg" />}
+        title="Server settings"
+        subtitle="Who runs quizzes, and how every quiz on this server behaves unless a bank says otherwise."
+      />
 
-      <h1 className="text-2xl font-bold mb-6">Server Quiz Settings</h1>
-
-      <div className="grid gap-6">
+      <div className="grid max-w-4xl gap-6 px-6 py-8 lg:px-10 [&_[data-slot=card]]:rounded-[1.75rem] [&_[data-slot=card]]:border-0 [&_[data-slot=card]]:bg-surface-low [&_[data-slot=card]]:shadow-none">
         <Card>
           <CardHeader>
             <CardTitle>Quizmasters</CardTitle>
@@ -322,15 +313,6 @@ export function GuildSettingsPage() {
           </Button>
         </div>
 
-        {upsertMutation.isError && (
-          <p className="text-destructive">
-            Save failed: {upsertMutation.error.message}
-          </p>
-        )}
-
-        {upsertMutation.isSuccess && (
-          <p className="text-green-600">Settings saved successfully.</p>
-        )}
       </div>
     </div>
   );

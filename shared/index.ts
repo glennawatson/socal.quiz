@@ -8,6 +8,9 @@ export type {
   UpsertResult,
   GuildRoleSummary,
   GuildRolesResponse,
+  AnswerView,
+  QuestionView,
+  QuestionBankView,
 } from "./api.interfaces.js";
 export type {
   InterQuestionMessage,

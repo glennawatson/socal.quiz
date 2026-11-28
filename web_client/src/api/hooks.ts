@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
-import type { GuildQuizConfig, QuestionBank, QuestionBankRequestBody, UpsertResult } from "@shared/index";
+import type { GuildQuizConfig, QuestionBankView, QuestionBankRequestBody, UpsertResult } from "@shared/index";
 import {
   deleteQuestionBank,
   getGuilds,
@@ -59,7 +59,7 @@ export function useQuestionBankNames(guildId: string): UseQueryResult<string[]> 
  * @param bankName - The name of the question bank to fetch.
  * @returns A TanStack Query result containing the question bank.
  */
-export function useQuestionBank(guildId: string, bankName: string): UseQueryResult<QuestionBank> {
+export function useQuestionBank(guildId: string, bankName: string): UseQueryResult<QuestionBankView> {
   return useQuery({
     queryKey: ["questionBank", guildId, bankName],
     queryFn: () => getQuestionBank(guildId, bankName),
