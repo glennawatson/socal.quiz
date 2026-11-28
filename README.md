@@ -1,5 +1,5 @@
 [![codecov](https://codecov.io/gh/glennawatson/socal.quiz/graph/badge.svg?token=A97VS6OVIP)](https://codecov.io/gh/glennawatson/socal.quiz)
-[![Deploy Discord Quiz Bot](https://github.com/glennawatson/socal.quiz/actions/workflows/deploy.yml/badge.svg)](https://github.com/glennawatson/socal.quiz/actions/workflows/deploy.yml)
+[![CI](https://github.com/glennawatson/socal.quiz/actions/workflows/pr.yml/badge.svg)](https://github.com/glennawatson/socal.quiz/actions/workflows/pr.yml)
 [![CodeQL](https://github.com/glennawatson/socal.quiz/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/glennawatson/socal.quiz/actions/workflows/github-code-scanning/codeql)
 
 # SoCal Quiz Bot
@@ -146,13 +146,13 @@ main.bicep             Azure infrastructure as code
 
 ## CI/CD
 
-- **GitHub Actions** runs tests, linting, and deploys to Azure on push to `main`
+- **GitHub Actions** lints, tests and builds the backend and web client on every pull request and push to `main`
 - **CodeQL** scans for security vulnerabilities
 - **Codecov** tracks test coverage
 
 ## Deployment
 
-Infrastructure is defined in `main.bicep`. The Azure Functions backend and Azure Static Web Apps frontend are deployed via the GitHub Actions workflow in `.github/workflows/deploy.yml`.
+Infrastructure is defined in `main.bicep`, for an Azure Functions backend and an Azure Static Web Apps frontend. There is no deployment workflow at the moment.
 
 ## License
 
