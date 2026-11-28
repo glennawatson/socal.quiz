@@ -1,31 +1,34 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import {
+  BanksIllustration,
+  QuestionsIllustration,
+  ServersIllustration,
+  StageIllustration,
+  TrophyIllustration,
+} from "@/components/Illustrations";
 
-/** The illustrations in public/illustrations. */
-export type Illustration = "empty-servers" | "empty-banks" | "empty-questions" | "trophy" | "login-hero";
+/** The hand-drawn illustrations, by name. */
+const Illustrations = {
+  "empty-servers": ServersIllustration,
+  "empty-banks": BanksIllustration,
+  "empty-questions": QuestionsIllustration,
+  trophy: TrophyIllustration,
+  "login-hero": StageIllustration,
+} as const;
+
+/** The illustration names. */
+export type Illustration = keyof typeof Illustrations;
 
 /**
- * Shows an illustration from public/illustrations, and hides itself if the image is missing.
+ * Shows one of the hand-drawn illustrations.
  *
  * @param props - Which illustration, plus classes.
- * @returns The image, or nothing if it fails to load.
+ * @returns The illustration.
  */
 export function IllustrationImage({ name, className }: { name: Illustration; className?: string }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
-    return null;
-  }
-
-  return (
-    <img
-      src={`/illustrations/${name}.webp`}
-      alt=""
-      aria-hidden="true"
-      draggable={false}
-      className={cn("pointer-events-none select-none", className)}
-      onError={() => setFailed(true)}
-    />
-  );
+  const Drawing = Illustrations[name];
+  return <Drawing className={cn("pointer-events-none select-none", className)} />;
 }
 
 interface EmptyStateProps {

@@ -57,7 +57,7 @@ export function LoginPage() {
           <div className="absolute -inset-10 rounded-full bg-primary/10 blur-3xl" />
           <IllustrationImage
             name="login-hero"
-            className="relative aspect-[3/2] w-full rounded-[2.5rem] object-cover shadow-2xl shadow-primary/20"
+            className="relative w-full drop-shadow-2xl"
           />
         </div>
       </div>
