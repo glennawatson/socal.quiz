@@ -2,6 +2,7 @@ import type { IComponentHandlerCommand } from "./discordCommand.interfaces.ts";
 import { SlashCommandBuilder, type SlashCommandOptionsOnlyBuilder } from "@discordjs/builders";
 import {
   type APIActionRowComponent,
+  type APIAllowedMentions,
   type APIButtonComponentWithCustomId,
   type APIChatInputApplicationCommandInteraction,
   type APIEmbed,
@@ -60,7 +61,11 @@ export function buildPracticeCard(
   score: number,
   asked: number,
   feedback: string | undefined,
-): { embeds: APIEmbed[]; components: APIActionRowComponent<APIButtonComponentWithCustomId>[] } {
+): {
+  embeds: APIEmbed[];
+  components: APIActionRowComponent<APIButtonComponentWithCustomId>[];
+  allowed_mentions: APIAllowedMentions;
+} {
   const answers = question.answers.slice(0, 5);
   const embed: APIEmbed = {
     title: `🎯 Practice question ${asked + 1} of ${PracticeLength}`,
@@ -82,7 +87,7 @@ export function buildPracticeCard(
       style: ButtonStyle.Primary,
     })),
   };
-  return { embeds: [embed], components: [row] };
+  return { embeds: [embed], components: [row], allowed_mentions: { parse: [] } };
 }
 
 /**
@@ -219,6 +224,7 @@ export class PracticeCommand implements IComponentHandlerCommand {
               },
             ],
             components: [],
+            allowed_mentions: { parse: [] },
           },
         };
       }

@@ -134,7 +134,7 @@ describe("quizStateManager", () => {
 
     expect(rest.patch).toHaveBeenCalledTimes(1);
     expect(rest.patch).toHaveBeenCalledWith(Routes.webhookMessage("app", "tok1", "@original"), {
-      body: { content: "✅ You answered A · Paris — right! +100 points" },
+      body: { content: "✅ You answered A · Paris — right! +100 points", allowed_mentions: { parse: [] } },
       auth: false,
     });
   });

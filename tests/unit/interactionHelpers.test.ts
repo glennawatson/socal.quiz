@@ -26,6 +26,7 @@ describe("interactionHelpers", () => {
         data: {
           content: "Something went wrong",
           flags: MessageFlags.Ephemeral,
+          allowed_mentions: { parse: [] },
         },
       });
     });
@@ -40,6 +41,7 @@ describe("interactionHelpers", () => {
         data: {
           content: "The optionName was not specified!",
           flags: MessageFlags.Ephemeral,
+          allowed_mentions: { parse: [] },
         },
       });
     });
@@ -68,6 +70,7 @@ describe("interactionHelpers", () => {
         data: {
           content: "Hello, world!",
           flags: MessageFlags.Ephemeral,
+          allowed_mentions: { parse: [] },
         },
       });
     });

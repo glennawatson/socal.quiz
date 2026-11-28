@@ -20,6 +20,7 @@ export function generateErrorResponse(error: Error): APIInteractionResponse {
     data: {
       content: error.message,
       flags: MessageFlags.Ephemeral,
+      allowed_mentions: { parse: [] },
     },
   };
 }
@@ -38,6 +39,7 @@ export function generateOptionMissingErrorResponse(
     data: {
       content: `The ${optionName} was not specified!`,
       flags: MessageFlags.Ephemeral,
+      allowed_mentions: { parse: [] },
     },
   };
 }
@@ -66,6 +68,8 @@ export function createEphemeralResponse(
     data: {
       content,
       flags: MessageFlags.Ephemeral,
+      // Replies can quote bank names, questions and answers people typed; Discord advises filtering their mentions.
+      allowed_mentions: { parse: [] },
     },
   };
 }

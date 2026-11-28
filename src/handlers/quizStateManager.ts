@@ -172,7 +172,11 @@ export async function revealToPlayers(rest: REST, quiz: QuizState, question: Que
       if (!answer.token || !answer.applicationId) return;
       try {
         await rest.patch(Routes.webhookMessage(answer.applicationId, answer.token, "@original"), {
-          body: { content: buildRevealText(quiz, question, answer) } satisfies RESTPatchAPIWebhookWithTokenMessageJSONBody,
+          // The text quotes what the player typed, so none of its mentions may ping.
+          body: {
+            content: buildRevealText(quiz, question, answer),
+            allowed_mentions: { parse: [] },
+          } satisfies RESTPatchAPIWebhookWithTokenMessageJSONBody,
           auth: false,
         });
       } catch (error) {

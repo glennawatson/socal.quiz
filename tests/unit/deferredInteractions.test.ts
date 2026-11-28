@@ -47,7 +47,7 @@ describe("deferredInteractions", () => {
       content: "Quiz started",
       embeds: undefined,
       components: undefined,
-      allowed_mentions: undefined,
+      allowed_mentions: { parse: [] },
     });
     expect(toFollowUp({ type: InteractionResponseType.Pong })).toEqual({ content: "Done." });
   });
