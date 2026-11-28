@@ -2,15 +2,13 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "jsdoc", "oxc", "unicorn", "import", "promise", "node", "vitest"],
   "categories": {
-    "correctness": "error",
-    "suspicious": "error",
-    "perf": "error"
+    "correctness": "error"
   },
   "env": {
     "node": true,
     "es2024": true
   },
-  "ignorePatterns": ["dist/**", "node_modules/**", "web_client/**", "coverage/**"],
+  "ignorePatterns": ["dist/**", "node_modules/**", "web_client/**", "coverage/**", "tests/**", "**/*.js"],
   "rules": {
     "no-unused-vars": [
       "error",

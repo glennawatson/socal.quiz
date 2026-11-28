@@ -124,7 +124,7 @@ export async function validateAuthAndQuizMasterAccess(
     return {
       userId: user.id,
       guildId,
-      canManageGuild: userGuild.owner === true || canManageGuild(userGuild.permissions),
+      canManageGuild: userGuild.owner || canManageGuild(userGuild.permissions),
     };
   } catch (error) {
     context.error(`Authorization error: ${String(error)}`);

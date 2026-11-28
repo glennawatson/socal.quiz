@@ -93,7 +93,7 @@ export class EditQuestionCommand implements IModalHandlerCommand {
     interaction: APIApplicationCommandAutocompleteInteraction,
   ): Promise<APICommandAutocompleteInteractionResponseCallbackData> {
     const guildId = interaction.guild_id;
-    const options = interaction.data.options ?? [];
+    const options = interaction.data.options;
     const focused = options.find((option) => "focused" in option && option.focused);
     if (!guildId || !focused || !("value" in focused)) {
       return { choices: [] };

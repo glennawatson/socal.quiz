@@ -175,10 +175,10 @@ export class CommandManager {
       // Default autocomplete: search question bank names for the focused "bankname" option
       const guildId = interaction.guild_id;
       if (guildId) {
-        const focused = interaction.data.options?.find(
+        const focused = interaction.data.options.find(
           (opt) => "focused" in opt && opt.focused,
         );
-        if (focused && focused.name === "bankname" && "value" in focused) {
+        if (focused?.name === "bankname" && "value" in focused) {
           const bankNames = await this.questionStorage.getQuestionBankNames(guildId);
           const choices = CommandManager.filterBankNames(bankNames, focused.value);
           return {
