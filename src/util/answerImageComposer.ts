@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import sharp, { type OverlayOptions } from "sharp";
 import type { Answer } from "../answer.interfaces.js";
 import type { QuizImageStorage } from "./quizImageStorage.js";
 
@@ -33,7 +33,7 @@ export async function composeAnswerGrid(
   const totalWidth = COLUMNS * CELL_WIDTH;
   const totalHeight = rows * CELL_HEIGHT;
 
-  const composites: sharp.OverlayOptions[] = [];
+  const composites: OverlayOptions[] = [];
 
   for (let i = 0; i < answersWithImages.length; i++) {
     const answer = answersWithImages[i];

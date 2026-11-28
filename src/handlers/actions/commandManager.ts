@@ -268,7 +268,7 @@ export class CommandManager {
    */
   public static filterBankNames(
     bankNames: string[],
-    query: string | number | null | undefined,
+    query: string | number | boolean | null | undefined,
   ): { name: string; value: string }[] {
     const normalizedQuery = String(query ?? "").toLowerCase();
     return bankNames
