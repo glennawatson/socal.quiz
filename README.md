@@ -4,38 +4,60 @@
 
 # SoCal Quiz Bot
 
-An interactive Discord quiz bot that runs timed multiple-choice quizzes in Discord servers. Questions are posted on a timer with multiple-choice answers, scores are tracked per user, and rich media (images, formatted text) is supported in both questions and explanations. Server admins manage question banks through a companion web UI.
+A Discord quiz bot for timed multiple-choice quiz games. A game is played in rounds: each round has its own time per question, players answer with buttons, and at the end of every round the bot posts the round's scores and the running game totals. When the game ends it congratulates the winner and shows the top three. Quizmasters run games from Discord and edit questions, with pictures, in a companion web editor.
+
+The bot talks to Discord only over HTTPS. Discord sends interactions to an Azure Functions endpoint, and the bot replies and posts messages through Discord's REST API, so no gateway WebSocket connection is needed.
 
 ## Architecture
 
 | Component | Technology |
 |---|---|
-| Backend | TypeScript, Azure Functions v4 (Node.js programming model v4) |
-| Quiz orchestration | Azure Durable Functions (step-function style timer-based flow) |
-| Data storage | Azure Table Storage (question banks, guild data, quiz state) |
+| Backend | TypeScript 7, Azure Functions v4 (Node.js programming model v4) |
+| Quiz orchestration | Azure Durable Functions: one orchestration per channel drives rounds, question timers and quizmaster controls |
+| Data storage | Azure Table Storage (question banks, guild data, quiz settings and rounds) |
 | Image storage | Azure Blob Storage (question/explanation images, pre-signed URLs) |
-| Discord integration | `@discordjs/rest`, `@discordjs/builders`, `discord-api-types`, `discord-verify` |
-| Auth | Discord OAuth2 (PKCE flow), guild ownership/role gating |
+| Discord integration | HTTP interactions, `@discordjs/rest`, `@discordjs/builders`, `discord-api-types`, `discord-verify`; Components V2 results and Label/File Upload modals |
+| Auth | Discord OAuth2 (PKCE flow); the server owner, Manage Server, and the quizmaster Discord role can edit |
 | Web client | React 19, Vite, shadcn/ui, Tailwind CSS 4, TanStack Query + Table, React Hook Form + Zod |
 | Hosting | Azure Static Web Apps (web client), Azure Functions (API) |
 | Infrastructure | Bicep (`main.bicep`) |
 | Image processing | sharp |
-| Testing | Vitest 4 |
-| Linting | ESLint 10 + Prettier |
+| Testing | Vitest 5 |
+| Linting | oxlint (type-aware through tsgolint) + Prettier |
+
+## How a game works
+
+1. A quizmaster runs `/start_quiz` with a question bank. The bank's rounds are played in order; a bank without rounds is played as one round.
+2. Each round is announced, then each question is posted with answer buttons. A player's first answer counts, and a correct answer scores one point. Only the player sees which answer they picked.
+3. When a question's time runs out, the answer and explanation are revealed.
+4. At the end of each round the bot posts that round's scores and the game totals.
+5. After the last round the bot congratulates the winner and lists the top three (🥇🥈🥉) and the final standings.
+
+In **automatic** mode the game runs through the selected questions on its own timers. In **manual** mode it waits for the quizmaster's `/next_question` between questions and rounds.
+
+## Quizmasters
+
+Quizmasters are members of a Discord role chosen with `/set_quizmaster_role` or on the web editor's settings page. When the bot first joins a server it uses an existing "Quiz Master" (or older "QuizAdmin") role, or creates a "Quiz Master" role. The server owner and anyone with Manage Server are always quizmasters. Only server managers can change which role it is.
 
 ## Discord Slash Commands
 
-All commands require **Manage Server** permission by default (`default_member_permissions`). Server admins can grant access to additional roles via Server Settings > Integrations. Commands with a bank name option support autocomplete.
+Commands with a bank name option support autocomplete.
 
-| Command | Description |
-|---|---|
-| `/start_quiz` | Start a quiz from a question bank (auto or manual advance mode) |
-| `/stop_quiz` | Stop the current quiz |
-| `/next_question` | Show the next quiz question (manual mode) |
-| `/add_question_to_bank` | Add a question to a question bank (opens a modal) |
-| `/edit_question` | Edit an existing question in a question bank |
-| `/delete_question_from_bank` | Delete a specific question from a question bank |
-| `/delete_question_bank` | Delete an entire question bank |
+| Command | Who | Description |
+|---|---|---|
+| `/start_quiz` | Quizmaster | Start a game from a bank. Options: `mode` (automatic or manual), `questions` (play only these question numbers as one round, such as `1,3,5-7`), `round` (play one round of the bank) |
+| `/next_question` | Quizmaster | Close the current question early, or move on to the next question or round |
+| `/skip_round` | Quizmaster | End the current round now and show its scores |
+| `/stop_quiz` | Quizmaster | Stop the game |
+| `/add_question_to_bank` | Quizmaster | Add a question, with an optional picture uploaded straight from Discord. A new bank name starts a new bank |
+| `/edit_question` | Quizmaster | Edit a question, chosen by its number in the bank |
+| `/delete_question_from_bank` | Quizmaster | Delete a question from a bank |
+| `/delete_question_bank` | Quizmaster | Delete a whole bank |
+| `/set_quizmaster_role` | Manage Server | Choose the Discord role whose members are quizmasters |
+
+## Web editor
+
+Quizmasters sign in with Discord to create and edit question banks, add question, answer and explanation images, and set up each bank's rounds: a name, the seconds per question, and which questions it plays. The settings page sets the server's defaults and, for server managers, the quizmaster role.
 
 ## Prerequisites
 

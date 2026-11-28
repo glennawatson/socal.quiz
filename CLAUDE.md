@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-A Discord quiz bot that runs interactive, timed multiple-choice quizzes in Discord servers. The bot posts a question every 10 seconds with multiple-choice answers, tracks scores, and supports rich media (images, formatted text) in questions and answers.
+A Discord quiz bot that runs timed multiple-choice quiz games in rounds. Each round has its own time per question; at the end of each round the bot posts the round scores and the game totals, and at the end of the game it congratulates the top three. Quizmasters (a Discord role) run games from Discord and edit questions, including images, in the web client. The bot uses Discord HTTP interactions and the REST API only, with no gateway WebSocket.
 
 The system has two parts:
 - **Backend**: TypeScript Azure Functions handling Discord interactions, quiz orchestration, and a REST API for question management
@@ -83,6 +83,11 @@ npm run dev          # Start Vite dev server with API proxy to localhost:7071
 - Use `Set.difference()`, `Set.intersection()` etc. for set operations
 - Optional interface properties that may be explicitly set to undefined should use `?: T | undefined`
 - Shared types between backend and web client live in `shared/` — backend re-exports them from `src/*.interfaces.ts`
+- `QuizState` crosses Durable Functions as JSON, so it holds plain objects and arrays only: no `Map`, `Set` or class instances
+- The orchestrator keeps one external-event task per name (`EventWaits`) and cancels timers that lose a race; do not create a fresh `waitForExternalEvent` per phase
+- Azure Tables only stores primitive columns: store lists with `toJsonProperties`/`fromJsonProperties` (`src/util/tableJson.ts`)
+- Discord modals hold at most five Label components; use `createLabeledTextInput`/`createImageUpload`, not action rows
+- Quizmaster checks go through `QuizMasterAccess`: owner, Manage Server, or the guild's quizmaster Discord role (`GuildQuizConfig.quizMasterRoleId`)
 
 ## Documentation & Type Annotations
 
