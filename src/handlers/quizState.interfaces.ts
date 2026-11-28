@@ -107,8 +107,8 @@ export interface QuizState {
   eliminated: string[];
   /** Players knocked out by the last question, for its summary. */
   lastEliminated?: string[] | undefined;
-  /** Lives each player has lost, for the knockout formats. */
-  livesLost: Scoreboard;
+  /** Lives each player has lost, for the knockout formats. Missing from games started before lives existed. */
+  livesLost?: Scoreboard | undefined;
   /** Players who lost a life on the last question but are still in, for its summary. */
   lastLostLife?: string[] | undefined;
   /** Who won the tie-breaker, if one was played. */

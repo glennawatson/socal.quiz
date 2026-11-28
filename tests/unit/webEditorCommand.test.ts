@@ -63,6 +63,11 @@ describe("WebEditorCommand", () => {
     });
   });
 
+  it("links the list of banks when no bank is named", async () => {
+    const response = await new WebEditorCommand("https://quiz.example").execute(interaction());
+    expect(JSON.stringify(response)).toContain('"label":"Edit question banks","url":"https://quiz.example/guilds/123/banks"');
+  });
+
   it("explains when the website's address is not set up", async () => {
     const response = await new WebEditorCommand(undefined).execute(interaction());
     expect(JSON.stringify(response)).toContain("WEB_CLIENT_URL");

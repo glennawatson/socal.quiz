@@ -58,6 +58,8 @@ describe("quizSchedules", () => {
     expect(startNeedingEvent(created, monday("10:00"))).toBeUndefined();
     // After Monday's quiz has started, Wednesday's is next.
     expect(text(startNeedingEvent(created, monday("20:00")))).toBe("2026-12-02T19:30:00Z");
+    // A schedule with no days has no start to make an event for.
+    expect(startNeedingEvent(schedule({ createDiscordEvent: true, daysOfWeek: [] }), monday("10:00"))).toBeUndefined();
   });
 
   it("reads times stored by the earlier Date-based code", () => {

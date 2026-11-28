@@ -432,13 +432,14 @@ export abstract class QuizManagerBase {
     if (status.hint) {
       message = t(locale, "hintText", { hint: status.hint });
     } else {
-      const ruledOut = (status.fiftyFiftyAnswerIds ?? []).map(
-        (id) => status.answers?.find((a) => a.answerId === id)?.letter ?? "?",
-      );
-      if (ruledOut.length < 2) {
+      // Only answers still shown can be ruled out, so their letters are always known.
+      const [first, second] = (status.answers ?? [])
+        .filter((a) => status.fiftyFiftyAnswerIds?.includes(a.answerId))
+        .map((a) => a.letter);
+      if (first === undefined || second === undefined) {
         return createEphemeralResponse(t(locale, "noHint"));
       }
-      message = t(locale, "hintFiftyFifty", { first: ruledOut[0] ?? "?", second: ruledOut[1] ?? "?" });
+      message = t(locale, "hintFiftyFifty", { first, second });
     }
 
     await this.raiseAnswer(guildId, channelId, { ...base, kind: "hint", questionId });

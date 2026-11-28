@@ -47,10 +47,39 @@ describe("practice", () => {
     expect(bankFromFooter("something else")).toBeUndefined();
   });
 
-  it("avoids repeating the question just asked", () => {
-    expect(pickPracticeQuestion([q("a"), q("b")], "a", () => 0)!.questionId).toBe("b");
-    expect(pickPracticeQuestion([q("a")], "a")!.questionId).toBe("a");
+  it("picks a question at random, or none from an empty list", () => {
+    expect(pickPracticeQuestion([q("a"), q("b")], () => 0.6)!.questionId).toBe("b");
     expect(pickPracticeQuestion([])).toBeUndefined();
+  });
+
+  it("reads a footer without a score as all bank name", () => {
+    expect(bankFromFooter("Practice · My Bank")).toBe("My Bank");
+  });
+
+  it("repeats the only question in a bank, and treats a button without a score as the first", async () => {
+    const command = new PracticeCommand(storage([q("a", { explanation: undefined })]));
+    const response = await command.handleComponent(press("practice_a_a-r"));
+    const embed = (response as { data: { embeds: { description: string; footer: { text: string } }[] } }).data.embeds[0]!;
+    expect(embed.description.startsWith("✅ Right!")).toBe(true);
+    expect(embed.description).not.toContain("-# Because");
+    expect(embed.description).toContain("**a?**");
+    expect(embed.footer.text).toBe("Practice · My Bank · 1/1 right");
+  });
+
+  it("shows a final score that was not perfect", async () => {
+    const command = new PracticeCommand(storage([q("a"), q("b")]));
+    const response = await command.handleComponent(press(`practice_a_a-w_1_${PracticeLength - 1}`));
+    const description = (response as { data: { embeds: { description: string }[] } }).data.embeds[0]!.description;
+    expect(description).toContain(`You got **1 of ${PracticeLength}** right.\n`);
+  });
+
+  it("needs a guild and a bank, and reports errors", async () => {
+    const failing = { getQuestionBank: vi.fn().mockRejectedValue(new Error("down")) } as unknown as IQuestionStorage;
+    const command = new PracticeCommand(failing);
+    expect(JSON.stringify(await command.execute({ data: { options: [] } } as never))).toContain("bankname");
+    const bank = { options: [{ name: "bankname", type: ApplicationCommandOptionType.String, value: "My Bank" }] };
+    expect(JSON.stringify(await command.execute({ guild_id: "g", data: bank } as never))).toContain("down");
+    expect(JSON.stringify(await command.handleComponent(press("practice_a_a-r_0_0")))).toContain("down");
   });
 
   it("starts privately with a question from the bank", async () => {

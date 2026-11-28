@@ -230,6 +230,18 @@ describe("QuizImageStorage", () => {
       ).rejects.toThrow("Image size exceeds Discord's 8MB limit.");
     });
 
+    it("should refuse a download whose chunks are not bytes", async () => {
+      global.fetch = vi.fn().mockResolvedValueOnce({
+        ok: true,
+        headers: { get: () => null },
+        body: { getReader: () => ({ read: vi.fn().mockResolvedValueOnce({ done: false, value: "text" }) }) },
+      } as unknown as Response);
+
+      await expect(
+        quizImageStorage.downloadAndValidateImageForDiscord("https://image-url.com", "question1", ImageType.Question),
+      ).rejects.toThrow("Unexpected data while downloading https://image-url.com");
+    });
+
     it("should download and validate an image", async () => {
       const mockImageBuffer = Buffer.from("mock-image-buffer");
       global.fetch = vi.fn().mockResolvedValueOnce({

@@ -412,6 +412,15 @@ describe("QuizOrchestrator", () => {
 
       const moved = run(createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]), [{ event: QuizEvent.Pause }, next]);
       expect(moved.names).toContain("SendQuestionSummary");
+
+      const skipped = run(
+        createQuizState([
+          { name: "A", questions: [createQuestion("q1"), createQuestion("q2")] },
+          { name: "B", questions: [createQuestion("q3")] },
+        ]),
+        [{ event: QuizEvent.Pause }, skipRound, "timer", "timer"],
+      );
+      expect(skipped.all("PostQuestion").map((q) => q.currentQuestionId)).toEqual(["q1", "q3"]);
     });
   });
 
@@ -453,6 +462,27 @@ describe("QuizOrchestrator", () => {
       expect(final.tieBreakWinner).toBe("user2");
       expect(final.totalScores).toEqual({ user1: 100, user2: 101 });
       expect(final.onlyUserIds).toBeUndefined();
+    });
+
+    it("leaves the tie standing when nobody gets the sudden-death question right", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }], {
+        rules: { speedBonus: false, streakBonus: false, confidence: false, tieBreaker: true },
+        spareQuestions: [createQuestion("spare")],
+      });
+      const result = run(quiz, [answer("q1", "user1", true), answer("q1", "user2", true), "timer", answer("spare", "user1", false), "timer"]);
+      const final = result.last("ShowFinalResults");
+      expect(final.tieBreakWinner).toBeUndefined();
+      expect(final.totalScores).toEqual({ user1: 100, user2: 100 });
+    });
+
+    it("stops without final results when the sudden-death question is cancelled", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }], {
+        rules: { speedBonus: false, streakBonus: false, confidence: false, tieBreaker: true },
+        spareQuestions: [createQuestion("spare")],
+      });
+      const result = run(quiz, [answer("q1", "user1", true), answer("q1", "user2", true), "timer", cancel]);
+      expect(result.names).not.toContain("ShowFinalResults");
+      expect(result.names.at(-1)).toBe("PostQuestion");
     });
 
     it("skips the tie-breaker when there is no spare question", () => {
@@ -594,6 +624,10 @@ describe("QuizOrchestrator", () => {
       await UpdateQuestionStatus(input, {} as never);
       await CloseQuestion(input, {} as never);
       await UpdateQuestionStatus({ ...input, currentQuestionId: undefined }, {} as never);
+      await CloseQuestion({ ...input, currentQuestionId: undefined }, {} as never);
+      await RevealToPlayers({ ...input, currentQuestionId: undefined }, {} as never);
+      expect(closeQuestion).toHaveBeenCalledTimes(1);
+      expect(revealToPlayers).not.toHaveBeenCalled();
       expect(updateQuestionStatus).toHaveBeenCalledTimes(1);
       expect(updateQuestionStatus).toHaveBeenCalledWith(Config.rest, input, question, 2);
       expect(closeQuestion).toHaveBeenCalledWith(Config.rest, input, question, 2);

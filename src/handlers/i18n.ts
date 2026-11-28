@@ -255,10 +255,28 @@ const German: Dictionary = {
   modalOrder: "Buchstaben in Reihenfolge",
 };
 
-const Dictionaries: Record<string, Dictionary> = { en: English, es: Spanish, fr: French, de: German };
+const Dictionaries = new Map<string, Dictionary>([
+  ["en", English],
+  ["es", Spanish],
+  ["fr", French],
+  ["de", German],
+]);
 
 /** The languages the bot speaks. */
-export const SupportedLocales = Object.keys(Dictionaries);
+export const SupportedLocales = [...Dictionaries.keys()];
+
+/**
+ * Finds the closest supported language for a locale, and its text.
+ *
+ * @param locale - A Discord or BCP 47 locale.
+ * @returns The language code and its dictionary, defaulting to English.
+ */
+function lookupLanguage(locale: string | undefined): [string, Dictionary] {
+  // "es-ES" and "en-GB" use their language's text.
+  const language = (locale ?? "en").toLowerCase().replace(/-.*$/, "");
+  const dictionary = Dictionaries.get(language);
+  return dictionary ? [language, dictionary] : ["en", English];
+}
 
 /**
  * Picks the closest supported language for a Discord locale such as "es-ES" or "en-GB".
@@ -267,8 +285,7 @@ export const SupportedLocales = Object.keys(Dictionaries);
  * @returns A supported language code, defaulting to English.
  */
 export function resolveLocale(locale: string | undefined): string {
-  const language = (locale ?? "en").toLowerCase().split("-")[0] ?? "en";
-  return language in Dictionaries ? language : "en";
+  return lookupLanguage(locale)[0];
 }
 
 /**
@@ -280,7 +297,7 @@ export function resolveLocale(locale: string | undefined): string {
  * @returns The translated text.
  */
 export function t(locale: string | undefined, key: TextKey, values: Record<string, string | number> = {}): string {
-  const dictionary = Dictionaries[resolveLocale(locale)] ?? English;
+  const [, dictionary] = lookupLanguage(locale);
   return dictionary[key].replace(/\{(\w+)\}/g, (match, name: string) => {
     const value = values[name];
     return value === undefined ? match : String(value);

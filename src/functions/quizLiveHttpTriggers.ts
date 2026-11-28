@@ -1,6 +1,16 @@
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from "@azure/functions";
 import * as df from "durable-functions";
-import { type APIChannel, ChannelType, InteractionResponseType, Routes } from "discord-api-types/v10";
+import {
+  type APIGuildChannel,
+  type APIGuildStageVoiceChannel,
+  type APIGuildVoiceChannel,
+  type APINewsChannel,
+  type APITextChannel,
+  ChannelType,
+  InteractionResponseType,
+  type RESTGetAPIGuildChannelsResult,
+  Routes,
+} from "discord-api-types/v10";
 import { Config } from "../util/config.ts";
 import { isErrorResponse, validateAuthAndQuizMasterAccess } from "../util/authHelper.ts";
 import { DurableQuizManager } from "../handlers/durableQuizManager.ts";
@@ -78,6 +88,19 @@ const QuizChannelTypes: ReadonlySet<ChannelType> = new Set([
   ChannelType.GuildVoice,
   ChannelType.GuildStageVoice,
 ]);
+
+/** A channel a quiz can be played in; each of these has a name and a sorting position. */
+type QuizChannel = APITextChannel | APINewsChannel | APIGuildVoiceChannel | APIGuildStageVoiceChannel;
+
+/**
+ * Whether a guild channel can host a quiz.
+ *
+ * @param channel - The channel.
+ * @returns True for text, announcement, voice and stage channels.
+ */
+function isQuizChannel(channel: APIGuildChannel): channel is QuizChannel {
+  return QuizChannelTypes.has(channel.type);
+}
 
 /** The controls the panel can send. */
 const Actions: readonly LiveControlAction[] = ["next", "skipRound", "extend", "pause", "resume", "stop"];
@@ -187,13 +210,13 @@ export async function getGuildChannelsHandler(req: HttpRequest, context: Invocat
   await Config.initialize();
 
   try {
-    const channels = (await Config.rest.get(Routes.guildChannels(auth.guildId))) as APIChannel[];
+    const channels = (await Config.rest.get(Routes.guildChannels(auth.guildId))) as RESTGetAPIGuildChannelsResult;
     const views: ChannelView[] = channels
-      .filter((c) => QuizChannelTypes.has(c.type))
+      .filter(isQuizChannel)
       .map((c) => ({
         id: c.id,
-        name: c.name ?? c.id,
-        position: "position" in c ? c.position : 0,
+        name: c.name,
+        position: c.position,
         voice: c.type === ChannelType.GuildVoice || c.type === ChannelType.GuildStageVoice,
       }))
       .toSorted((a, b) => Number(a.voice) - Number(b.voice) || a.position - b.position);

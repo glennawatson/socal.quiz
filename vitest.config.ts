@@ -9,6 +9,8 @@ export default defineConfig({
       include: ["src/**/*.ts"],
       exclude: ["dist/**", "node_modules/**", "web_client/**", "tests/**", "shared/**", "**/*.interfaces.ts"],
       reporter: ["text", "lcov"],
+      // Every line, branch, function and statement in src is tested; a change that drops any of them fails CI.
+      thresholds: { 100: true },
     },
   },
 });

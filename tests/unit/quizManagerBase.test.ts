@@ -395,6 +395,52 @@ describe("QuizManagerBase", () => {
       expect(quizManagerBase.raised).toHaveLength(0);
     });
 
+    it("has no 50:50 without two answers to rule out, and no hint for a closed question", async () => {
+      for (const live of [
+        liveStatus({ fiftyFiftyAnswerIds: undefined }),
+        liveStatus({ answers: undefined }),
+        liveStatus({ fiftyFiftyAnswerIds: ["a2"] }),
+      ]) {
+        quizManagerBase.live = live;
+        expect(await quizManagerBase.handlePlayerInteraction(button("hint_q1"))).toEqual(
+          createEphemeralResponse("There's no hint for this question."),
+        );
+      }
+      quizManagerBase.live = liveStatus({ questionId: "q2" });
+      expect(await quizManagerBase.handlePlayerInteraction(button("hint_q1"))).toEqual(
+        createEphemeralResponse("There's no question open right now."),
+      );
+      expect(quizManagerBase.raised).toHaveLength(0);
+    });
+
+    it("words the answer form for each question type, without a wager", async () => {
+      for (const [type, label] of [
+        ["order", '"label":"Letters in order"'],
+        ["typed", '"label":"Answer"'],
+      ] as const) {
+        quizManagerBase.live = liveStatus({ type });
+        const response = await quizManagerBase.handlePlayerInteraction(button("answertext_q1"));
+        const data = (response as { data: { custom_id: string; title: string; components: unknown[] } }).data;
+        expect(data.custom_id).toBe("answermodal_q1");
+        expect(data.title).toBe("Your answer");
+        expect(JSON.stringify(data.components)).toContain(label);
+      }
+    });
+
+    it("passes an empty answer when the form comes back without one", async () => {
+      const modal = {
+        type: InteractionType.ModalSubmit,
+        guild_id: "guild123",
+        channel: { id: "channel123", type: 0 },
+        member: { user: { id: "user123" }, roles: [] },
+        data: { custom_id: "answermodal_q1_b", components: [] },
+      } as unknown as APIInteraction;
+
+      await quizManagerBase.handlePlayerInteraction(modal);
+
+      expect(quizManagerBase.raised[0]).toMatchObject({ kind: "answer", questionId: "q1", text: "", boosted: true });
+    });
+
     it("keeps replies private", async () => {
       const response = await quizManagerBase.handlePlayerInteraction(button("answer_q1_a1"));
       expect((response as { data: { flags: number } }).data.flags).toBe(MessageFlags.Ephemeral);

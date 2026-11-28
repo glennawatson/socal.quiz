@@ -1,6 +1,7 @@
 import { odata, TableClient, type TableEntity } from "@azure/data-tables";
 import { Temporal } from "temporal-polyfill";
 import { fromJsonProperties, toJsonProperties } from "./tableJson.ts";
+import { throwError } from "./errorHelpers.ts";
 import type { GameRecord, QuestionStatView } from "../../shared/history.interfaces.ts";
 
 interface GameColumns {
@@ -23,8 +24,9 @@ export class GameHistoryStorage {
    */
   constructor(connectionString?: string, tableClient?: TableClient) {
     const connection = connectionString ?? process.env.AZURE_STORAGE_CONNECTION_STRING;
-    if (!tableClient && !connection) throw new Error("Invalid connection string");
-    this.client = tableClient ?? TableClient.fromConnectionString(connection ?? "", "QuizGames");
+    this.client =
+      tableClient ??
+      (connection ? TableClient.fromConnectionString(connection, "QuizGames") : throwError("Invalid connection string"));
   }
 
   /**

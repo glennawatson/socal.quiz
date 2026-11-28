@@ -60,16 +60,23 @@ export function normalizeAnswer(text: string): string {
  * @returns The Levenshtein distance.
  */
 export function editDistance(a: string, b: string): number {
+  // One row of the edit table at a time. The cells to the left and diagonally up-left are carried in variables,
+  // so every value read is one this loop has already set.
   let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const current = [i];
-    for (let j = 1; j <= b.length; j++) {
-      const substitution = (previous[j - 1] ?? 0) + (a[i - 1] === b[j - 1] ? 0 : 1);
-      current.push(Math.min((previous[j] ?? 0) + 1, (current[j - 1] ?? 0) + 1, substitution));
+  let distance = b.length;
+  for (let i = 0; i < a.length; i++) {
+    let left = i + 1;
+    let diagonal = i;
+    const current = [left];
+    for (const [j, up] of previous.slice(1).entries()) {
+      left = Math.min(up + 1, left + 1, diagonal + (a.charAt(i) === b.charAt(j) ? 0 : 1));
+      diagonal = up;
+      current.push(left);
     }
     previous = current;
+    distance = left;
   }
-  return previous[b.length] ?? 0;
+  return distance;
 }
 
 /**
@@ -183,7 +190,8 @@ export function scoreQuestion(options: ScoreOptions): QuestionResult {
 
   for (const answer of answers) {
     const isCorrect = correct.has(answer.userId);
-    nextStreaks[answer.userId] = isCorrect ? (streaks[answer.userId] ?? 0) + 1 : 0;
+    const streak = isCorrect ? (streaks[answer.userId] ?? 0) + 1 : 0;
+    nextStreaks[answer.userId] = streak;
 
     if (!isCorrect) {
       points[answer.userId] = rules.confidence && answer.boosted ? -Math.round(worth / 2) : 0;
@@ -194,7 +202,6 @@ export function scoreQuestion(options: ScoreOptions): QuestionResult {
     let earned = worth * speed;
     if (answer.hintUsed) earned /= 2;
     if (rules.confidence && answer.boosted) earned *= 1.5;
-    const streak = nextStreaks[answer.userId] ?? 0;
     const streakBonus = rules.streakBonus && streak > 1 ? Math.min((streak - 1) * StreakStep, StreakCap) : 0;
     points[answer.userId] = Math.round(earned) + streakBonus;
   }

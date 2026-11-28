@@ -34,6 +34,8 @@ describe("typed answers", () => {
     expect(editDistance("kitten", "sitting")).toBe(3);
     expect(editDistance("", "abc")).toBe(3);
     expect(editDistance("same", "same")).toBe(0);
+    expect(editDistance("abc", "")).toBe(3);
+    expect(editDistance("flaw", "lawn")).toBe(2);
   });
 
   it("allows one typo per five letters", () => {
@@ -56,6 +58,24 @@ describe("number and order guesses", () => {
   it("reads letters in order, ignoring separators", () => {
     expect(parseOrderGuess("b, c a", ["x", "y", "z"])).toEqual(["y", "z", "x"]);
     expect(parseOrderGuess("Q", ["x"])).toEqual([""]);
+  });
+
+  it("treats a missing guess as no guess", () => {
+    expect(parseNumberGuess(undefined)).toBeUndefined();
+    expect(parseOrderGuess(undefined, ["x"])).toEqual([]);
+  });
+
+  it("judges a typed answer with no text as wrong, and a number question with no answer against zero", () => {
+    const typed: Question = { ...choice, type: "typed", acceptedAnswers: ["Paris"] };
+    expect(judgeQuestion(typed, [{ userId: "u", elapsedMs: 0 }])).toEqual([]);
+
+    const number: Question = { ...choice, type: "number" };
+    expect(
+      judgeQuestion(number, [
+        { userId: "zero", text: "0", elapsedMs: 0 },
+        { userId: "far", text: "9", elapsedMs: 0 },
+      ]),
+    ).toEqual(["zero"]);
   });
 });
 

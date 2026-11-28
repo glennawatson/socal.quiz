@@ -45,14 +45,14 @@ export function addGameToStats(stats: PlayerStats, quiz: QuizState, userId: stri
  */
 export async function recordGame(quiz: QuizState): Promise<void> {
   const ranked = rankScores(quiz.totalScores);
-  const rankOf = new Map(ranked.map((entry) => [entry.userId, entry.rank]));
+  // Players who never scored do not place, so they cannot win or reach the podium in a small game.
+  const rankOf = new Map(ranked.filter((entry) => entry.score > 0).map((entry) => [entry.userId, entry.rank]));
   const players = [...new Set([...quiz.players, ...Object.keys(quiz.totalScores)])];
   const { month, week } = periodsFor(Temporal.Instant.from(quiz.startedAt));
   const earned: { userId: string; achievement: Achievement }[] = [];
 
   for (const userId of players) {
-    // Players who never scored do not place, so they cannot win or reach the podium in a small game.
-    const rank = (quiz.totalScores[userId] ?? 0) > 0 ? (rankOf.get(userId) ?? Unplaced) : Unplaced;
+    const rank = rankOf.get(userId) ?? Unplaced;
     for (const period of [AllTime, month, week]) {
       const before = await Config.playerStatsStorage.get(quiz.guildId, period, userId);
       const after = addGameToStats(before, quiz, userId, rank);

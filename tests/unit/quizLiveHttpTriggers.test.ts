@@ -175,4 +175,47 @@ describe("quizLiveHttpTriggers", () => {
     vi.mocked(Config.gameHistoryStorage.list).mockRejectedValueOnce(new Error("down"));
     expect((await getGameHistoryHandler(request(), context)).status).toBe(500);
   });
+
+  it("returns 500 when the live quiz, a control, the start or the channel list fails", async () => {
+    manager.getLiveStatus.mockRejectedValueOnce(new Error("down"));
+    expect((await getLiveQuizHandler(request({ channelId: "c" }), context)).status).toBe(500);
+
+    manager.stopQuiz.mockRejectedValueOnce(new Error("down"));
+    expect((await controlLiveQuizHandler(request({}, { channelId: "c", action: "stop" }), context)).status).toBe(500);
+
+    manager.startQuiz.mockRejectedValueOnce(new Error("down"));
+    expect((await startLiveQuizHandler(request({}, { channelId: "c", bankName: "B" }), context)).status).toBe(500);
+
+    vi.mocked(Config.rest.get).mockRejectedValueOnce(new Error("down"));
+    expect((await getGuildChannelsHandler(request(), context)).status).toBe(500);
+
+    vi.mocked(Config.playerStatsStorage.leaderboard).mockRejectedValueOnce(new Error("down"));
+    expect((await getLeaderboardHandler(request(), context)).status).toBe(500);
+    expect(context.error).toHaveBeenCalledTimes(5);
+  });
+
+  it("adds ten seconds when no time is given", async () => {
+    await controlLiveQuizHandler(request({}, { channelId: "c", action: "extend" }), context);
+    expect(manager.extendTime).toHaveBeenCalledWith("g", "c", 10);
+  });
+
+  it("refuses a start without valid JSON, a channel or a bank", async () => {
+    expect((await startLiveQuizHandler(request(), context)).status).toBe(400);
+    expect((await startLiveQuizHandler(request({}, { bankName: "B" }), context)).status).toBe(400);
+    expect((await startLiveQuizHandler(request({}, { channelId: "c" }), context)).status).toBe(400);
+    expect(manager.startQuiz).not.toHaveBeenCalled();
+  });
+
+  it("passes the chosen format on, and treats a start with no message as failed", async () => {
+    manager.startQuiz.mockResolvedValueOnce({ type: 4, data: {} }).mockResolvedValueOnce({ type: 5 });
+    expect((await startLiveQuizHandler(request({}, { channelId: "c", bankName: "B", format: "threeLives" }), context)).status).toBe(400);
+    expect(manager.startQuiz).toHaveBeenCalledWith(expect.objectContaining({ format: "threeLives" }));
+    expect((await startLiveQuizHandler(request({}, { channelId: "c", bankName: "B" }), context)).status).toBe(400);
+  });
+
+  it("shows the all-time leaderboard when no period is asked for", async () => {
+    vi.mocked(Config.playerStatsStorage.leaderboard).mockResolvedValueOnce([]);
+    await getLeaderboardHandler(request(), context);
+    expect(Config.playerStatsStorage.leaderboard).toHaveBeenCalledWith("g", "all", 25);
+  });
 });

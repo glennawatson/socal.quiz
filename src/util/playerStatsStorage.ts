@@ -1,6 +1,7 @@
 import { odata, RestError, TableClient, type TableEntity } from "@azure/data-tables";
 import { Temporal } from "temporal-polyfill";
 import { fromJsonProperties, toJsonProperties } from "./tableJson.ts";
+import { throwError } from "./errorHelpers.ts";
 
 /** A leaderboard period: all time, a calendar month ("m:2026-11") or an ISO week ("w:2026-W48"). */
 export type StatsPeriod = string;
@@ -55,7 +56,8 @@ export function emptyStats(userId: string, period: StatsPeriod): PlayerStats {
  */
 export function periodsFor(at: Temporal.Instant): { month: StatsPeriod; week: StatsPeriod } {
   const day = at.toZonedDateTimeISO("UTC").toPlainDate();
-  const pad = (value: number | undefined): string => String(value ?? 0).padStart(2, "0");
+  // weekOfYear is only undefined for calendars without weeks; this date is always ISO.
+  const pad = (value: number | undefined): string => String(value).padStart(2, "0");
   // An ISO week belongs to the year of its Thursday, so early January can fall in the previous year's last week.
   return { month: `m:${day.year}-${pad(day.month)}`, week: `w:${day.yearOfWeek}-W${pad(day.weekOfYear)}` };
 }
@@ -84,8 +86,9 @@ export class PlayerStatsStorage {
    */
   constructor(connectionString?: string, tableClient?: TableClient) {
     const connection = connectionString ?? process.env.AZURE_STORAGE_CONNECTION_STRING;
-    if (!tableClient && !connection) throw new Error("Invalid connection string");
-    this.client = tableClient ?? TableClient.fromConnectionString(connection ?? "", "QuizPlayerStats");
+    this.client =
+      tableClient ??
+      (connection ? TableClient.fromConnectionString(connection, "QuizPlayerStats") : throwError("Invalid connection string"));
   }
 
   /**

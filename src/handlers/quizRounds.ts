@@ -61,12 +61,8 @@ export function shuffle<T>(items: readonly T[], random: () => number = Math.rand
   const result = [...items];
   for (let i = result.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
-    const a = result[i];
-    const b = result[j];
-    if (a !== undefined && b !== undefined) {
-      result[i] = b;
-      result[j] = a;
-    }
+    // Both indexes are inside the list; a list that holds undefined must still be shuffled.
+    [result[i], result[j]] = [result[j] as T, result[i] as T];
   }
   return result;
 }

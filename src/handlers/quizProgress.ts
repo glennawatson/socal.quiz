@@ -110,10 +110,15 @@ function takeLives(quiz: QuizState, correctUserIds: readonly string[], lives: nu
   const missed = quiz.players.filter((userId) => !quiz.eliminated.includes(userId) && !correctUserIds.includes(userId));
   if (missed.length >= aliveCount(quiz)) return;
 
-  for (const userId of missed) quiz.livesLost[userId] = (quiz.livesLost[userId] ?? 0) + 1;
-  const { out = [], hurt = [] } = Object.groupBy(missed, (userId) =>
-    (quiz.livesLost[userId] ?? 0) >= lives ? "out" : "hurt",
-  );
+  // A game that was already running when lives were added has no count yet; start one.
+  const livesLost = (quiz.livesLost ??= {});
+  const out: string[] = [];
+  const hurt: string[] = [];
+  for (const userId of missed) {
+    const lost = (livesLost[userId] ?? 0) + 1;
+    livesLost[userId] = lost;
+    (lost >= lives ? out : hurt).push(userId);
+  }
   quiz.eliminated.push(...out);
   quiz.lastEliminated = out;
   quiz.lastLostLife = hurt;
@@ -151,16 +156,14 @@ export function finishQuestion(quiz: QuizState, question: Question, timeLimitMs:
   for (const [userId, streak] of Object.entries(result.streaks)) {
     quiz.bestStreaks[userId] = Math.max(quiz.bestStreaks[userId] ?? 0, streak);
   }
-  for (const answer of quiz.answers) {
-    quiz.answeredCounts[answer.userId] = (quiz.answeredCounts[answer.userId] ?? 0) + 1;
-  }
-  for (const userId of result.correctUserIds) {
+  // Everyone judged right answered, so their answers hold their times.
+  const right = new Set(result.correctUserIds);
+  for (const { userId, elapsedMs } of quiz.answers) {
+    quiz.answeredCounts[userId] = (quiz.answeredCounts[userId] ?? 0) + 1;
+    if (!right.has(userId)) continue;
     quiz.correctCounts[userId] = (quiz.correctCounts[userId] ?? 0) + 1;
     quiz.roundCorrect[userId] = (quiz.roundCorrect[userId] ?? 0) + 1;
-    const elapsed = quiz.answers.find((a) => a.userId === userId)?.elapsedMs;
-    if (elapsed !== undefined) {
-      quiz.fastestCorrectMs[userId] = Math.min(quiz.fastestCorrectMs[userId] ?? elapsed, elapsed);
-    }
+    quiz.fastestCorrectMs[userId] = Math.min(quiz.fastestCorrectMs[userId] ?? elapsedMs, elapsedMs);
   }
 
   quiz.questionStats.push({

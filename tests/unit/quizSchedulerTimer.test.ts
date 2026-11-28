@@ -112,6 +112,33 @@ describe("quiz scheduler", () => {
     expect(startQuiz).toHaveBeenCalled();
   });
 
+  it("names a channel without a name generically, and logs an event that cannot be started", async () => {
+    vi.mocked(Config.rest.get).mockResolvedValueOnce({ type: 0 });
+    expect(await eventLocations("c")).toEqual([{ entity_type: 3, entity_metadata: { location: "In the quiz channel" } }]);
+
+    vi.mocked(Config.rest.patch).mockRejectedValueOnce(new Error("Unknown Guild Scheduled Event"));
+    await runGuildSchedules(config({ discordEventId: "gone", eventCreatedForUtc: "2026-11-30T19:30:00Z" }), now, context);
+    expect(vi.mocked((context as { log: ReturnType<typeof vi.fn> }).log).mock.calls[0]![0]).toContain("Could not start Discord event gone");
+    expect(startQuiz).toHaveBeenCalled();
+  });
+
+  it("does nothing for a guild without schedules", async () => {
+    expect(await runGuildSchedules({ guildId: "g", scope: "default" }, now, context)).toBeUndefined();
+  });
+
+  it("saves nothing when no schedule is due, and keeps the read config when the latest cannot be found", async () => {
+    vi.mocked(Config.guildQuizConfigStorage.listGuildConfigs).mockResolvedValueOnce([config({ daysOfWeek: [2] })]);
+    await quizSchedulerTimer({} as never, context);
+    expect(Config.guildQuizConfigStorage.upsertConfig).not.toHaveBeenCalled();
+
+    vi.mocked(Config.guildQuizConfigStorage.listGuildConfigs).mockResolvedValueOnce([config()]);
+    vi.mocked(Config.guildQuizConfigStorage.getConfig).mockResolvedValueOnce(undefined);
+    const clock = vi.spyOn(Temporal.Now, "instant").mockReturnValue(now);
+    await quizSchedulerTimer({} as never, context);
+    clock.mockRestore();
+    expect(Config.guildQuizConfigStorage.upsertConfig).toHaveBeenCalledWith(expect.objectContaining({ guildId: "g", locale: "fr" }));
+  });
+
   it("leaves an event for a different start alone", async () => {
     await runGuildSchedules(config({ discordEventId: "event-9", eventCreatedForUtc: "2026-12-07T19:30:00Z" }), now, context);
     expect(Config.rest.patch).not.toHaveBeenCalled();

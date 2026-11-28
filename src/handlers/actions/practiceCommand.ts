@@ -105,20 +105,14 @@ export function bankFromFooter(footer: string | undefined): string | undefined {
 }
 
 /**
- * Picks a random practice question, avoiding one just asked when possible.
+ * Picks a random practice question.
  *
  * @param questions - The candidates.
- * @param avoidId - A question to skip.
  * @param random - Returns a number in [0, 1).
  * @returns A question, or undefined if there are none.
  */
-export function pickPracticeQuestion(
-  questions: Question[],
-  avoidId?: string,
-  random: () => number = Math.random,
-): Question | undefined {
-  const pool = questions.length > 1 ? questions.filter((q) => q.questionId !== avoidId) : questions;
-  return pool[Math.floor(random() * pool.length)];
+export function pickPracticeQuestion(questions: readonly Question[], random: () => number = Math.random): Question | undefined {
+  return questions[Math.floor(random() * questions.length)];
 }
 
 /** Handles /practice: a private run of five questions from a bank that does not count towards any score. */
@@ -209,7 +203,11 @@ export class PracticeCommand implements IComponentHandlerCommand {
       const right = answerId === question.correctAnswerId;
       const score = Number(scoreText ?? 0) + (right ? 1 : 0);
       const asked = Number(askedText ?? 0) + 1;
-      const correct = question.answers.find((a) => a.answerId === question.correctAnswerId)?.answer ?? "";
+      // Practice questions always have their right answer among the answers.
+      const correct = question.answers
+        .filter((a) => a.answerId === question.correctAnswerId)
+        .map((a) => a.answer)
+        .join("");
       const explanation = question.explanation ? `\n-# ${question.explanation}` : "";
       const feedback = `${right ? "✅ Right!" : `❌ The answer was **${correct}**.`}${explanation}`;
 
@@ -230,7 +228,8 @@ export class PracticeCommand implements IComponentHandlerCommand {
         };
       }
 
-      const next = pickPracticeQuestion(questions, questionId) ?? question;
+      // Avoid asking the same question twice in a row, unless it is the bank's only one.
+      const next = pickPracticeQuestion(questions.filter((q) => q.questionId !== questionId)) ?? question;
       return { type: InteractionResponseType.UpdateMessage, data: buildPracticeCard(bankName, next, score, asked, feedback) };
     } catch (error) {
       return generateErrorResponse(error as Error);

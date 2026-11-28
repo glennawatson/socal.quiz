@@ -264,7 +264,8 @@ export class EditQuestionCommand implements IModalHandlerCommand {
         ...existing,
         question: questionText,
         answers,
-        correctAnswerId: answers[correctNumber - 1]?.answerId ?? existing.correctAnswerId,
+        // The number was checked against the answers above.
+        correctAnswerId: (answers[correctNumber - 1] as Answer).answerId,
         explanation: explanation === "" ? undefined : explanation,
         imagePartitionKey: imageUrl ? `${questionId}-question` : existing.imagePartitionKey,
       };

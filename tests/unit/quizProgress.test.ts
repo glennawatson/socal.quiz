@@ -160,6 +160,20 @@ describe("finishQuestion", () => {
     expect(isKnockoutDecided(quiz)).toBe(false);
   });
 
+  it("keeps a last-one-standing game going that started before lives were counted", () => {
+    const quiz = started({ format: "lastStanding", players: ["u1", "u2"] });
+    // The saved state of a game already running when this version was deployed has no lives count.
+    delete quiz.livesLost;
+    recordAnswer(quiz, { userId: "u1", selectedAnswerId: "a" }, 0);
+    recordAnswer(quiz, { userId: "u2", selectedAnswerId: "b" }, 0);
+
+    finishQuestion(quiz, question, 10000, 1);
+
+    expect(quiz.livesLost).toEqual({ u2: 1 });
+    expect(quiz.eliminated).toEqual(["u2"]);
+    expect(isKnockoutDecided(quiz)).toBe(true);
+  });
+
   it("takes no lives when everyone misses in three lives", () => {
     const quiz = started({ format: "threeLives", players: ["u1", "u2"] });
     recordAnswer(quiz, { userId: "u1", selectedAnswerId: "b" }, 0);
@@ -274,5 +288,42 @@ describe("liveStatus", () => {
     expect(between.answers).toEqual([]);
     expect(between.leaders).toEqual([{ userId: "u1", score: 150 }]);
     expect(liveStatus(quiz, "finished").leaders).toEqual([{ userId: "u1", score: 100 }]);
+  });
+
+  it("describes a quiz past its last round with an empty round", () => {
+    const status = liveStatus(makeQuizState({ rounds: [], roundIndex: 0 }), "between");
+    expect(status).toMatchObject({ roundName: "", questionCount: 0, roundCount: 0 });
+  });
+});
+
+describe("edge cases", () => {
+  it("ignores answers when no question is open", () => {
+    const quiz = makeQuizState({ rounds: [{ name: "R", questions: [question] }] });
+    expect(recordAnswer(quiz, { userId: "u", selectedAnswerId: "a" }, 0)).toBe("ignored");
+  });
+
+  it("records a second hint request once, and ignores a typed answer with no text", () => {
+    const quiz = started();
+    recordAnswer(quiz, { userId: "u", kind: "hint" }, 0);
+    recordAnswer(quiz, { userId: "u", kind: "hint" }, 0);
+    expect(quiz.hintsUsed).toEqual(["u"]);
+
+    startQuestion(quiz, typed);
+    expect(recordAnswer(quiz, { userId: "u" }, 0)).toBe("ignored");
+  });
+
+  it("keeps a player's fastest right answer across questions", () => {
+    const quiz = started({ fastestCorrectMs: { u1: 500 } });
+    recordAnswer(quiz, { userId: "u1", selectedAnswerId: "a" }, 900);
+    finishQuestion(quiz, question, 10000, 1);
+    expect(quiz.fastestCorrectMs).toEqual({ u1: 500 });
+  });
+
+  it("takes a life without knocking anyone out while lives are left", () => {
+    const quiz = started({ format: "threeLives", players: ["u1", "u2"] });
+    recordAnswer(quiz, { userId: "u1", selectedAnswerId: "a" }, 0);
+    finishQuestion(quiz, question, 10000, 1);
+    expect(quiz.lastLostLife).toEqual(["u2"]);
+    expect(quiz.lastEliminated).toEqual([]);
   });
 });

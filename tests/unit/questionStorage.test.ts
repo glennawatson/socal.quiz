@@ -491,4 +491,18 @@ describe("QuestionStorage", () => {
       );
     });
   });
+
+  describe("storeQuestionImage", () => {
+    it("downloads, checks and stores the picture for the question", async () => {
+      quizImageStorage.downloadAndValidateImageForDiscord = vi.fn().mockResolvedValue("stored");
+
+      await questionStorage.storeQuestionImage("https://img", "q1", ImageType.Explanation);
+
+      expect(quizImageStorage.downloadAndValidateImageForDiscord).toHaveBeenCalledWith(
+        "https://img",
+        "q1",
+        ImageType.Explanation,
+      );
+    });
+  });
 });

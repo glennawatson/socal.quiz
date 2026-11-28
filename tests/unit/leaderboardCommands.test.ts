@@ -9,6 +9,7 @@ import {
   StatsCommand,
 } from "../../src/handlers/actions/leaderboardCommands.ts";
 import { emptyStats, type PlayerStatsStorage } from "../../src/util/playerStatsStorage.ts";
+import { generateErrorResponse, generateOptionMissingErrorResponse } from "../../src/util/interactionHelpers.ts";
 
 const now = Temporal.Instant.from("2026-11-28T12:00:00Z");
 
@@ -63,6 +64,46 @@ describe("leaderboards", () => {
     const data = (response as { data: { flags: number } }).data;
     expect(data.flags).toBe(MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral);
     expect(JSON.stringify(data)).toContain("First victory");
+  });
+
+  it("titles the weekly and all-time leaderboards, and needs a guild", async () => {
+    const stats = { leaderboard: vi.fn().mockResolvedValue([]) } as unknown as PlayerStatsStorage;
+    const command = new LeaderboardCommand(stats);
+    const week = await command.execute({
+      guild_id: "g",
+      data: { options: [{ name: "period", type: ApplicationCommandOptionType.String, value: "week" }] },
+    } as never);
+    expect(JSON.stringify(week)).toContain("Leaderboard · This week");
+    expect(JSON.stringify(await command.execute({ guild_id: "g", data: {} } as never))).toContain("Leaderboard · All time");
+    expect(await command.execute({ data: {} } as never)).toEqual(generateOptionMissingErrorResponse("guild id"));
+  });
+
+  it("reports storage errors for both commands", async () => {
+    const stats = {
+      leaderboard: vi.fn().mockRejectedValue(new Error("down")),
+      get: vi.fn().mockRejectedValue(new Error("down")),
+    } as unknown as PlayerStatsStorage;
+    expect(await new LeaderboardCommand(stats).execute({ guild_id: "g", data: {} } as never)).toEqual(
+      generateErrorResponse(new Error("down")),
+    );
+    expect(await new StatsCommand(stats).execute({ guild_id: "g", member: { user: { id: "me" } }, data: {} } as never)).toEqual(
+      generateErrorResponse(new Error("down")),
+    );
+  });
+
+  it("shows your own stats by default, with your accuracy, and needs a guild and a player", async () => {
+    const stats = {
+      get: vi.fn().mockResolvedValue({ ...emptyStats("me", "all"), correct: 3, answered: 4 }),
+    } as unknown as PlayerStatsStorage;
+    const command = new StatsCommand(stats);
+    const response = await command.execute({ guild_id: "g", member: { user: { id: "me" } }, data: {} } as never);
+    expect(stats.get).toHaveBeenCalledWith("g", "all", "me");
+    expect(JSON.stringify(response)).toContain("3 of 4 right (75%)");
+
+    expect(await command.execute({ member: { user: { id: "me" } }, data: {} } as never)).toEqual(
+      generateOptionMissingErrorResponse("guild id"),
+    );
+    expect(await command.execute({ guild_id: "g", data: {} } as never)).toEqual(generateOptionMissingErrorResponse("guild id"));
   });
 
   it("encourages a player with no achievements", () => {

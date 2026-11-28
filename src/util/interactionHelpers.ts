@@ -173,21 +173,6 @@ export function getBooleanOptionValue(
 }
 
 /**
- * Extracts a channel option's channel ID from a slash command's options.
- *
- * @param options - The interaction data options to search.
- * @param name - The option name to match.
- * @returns The Discord channel ID, or undefined if the option was not given.
- */
-export function getChannelOptionValue(
-  options: APIApplicationCommandInteractionDataOption[] | undefined,
-  name: string,
-): string | undefined {
-  const option = options?.find((o) => o.name === name);
-  return option?.type === ApplicationCommandOptionType.Channel ? option.value : undefined;
-}
-
-/**
  * Extracts a user option's user ID from a slash command's options.
  *
  * @param options - The interaction data options to search.

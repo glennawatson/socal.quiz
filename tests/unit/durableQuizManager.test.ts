@@ -58,6 +58,13 @@ describe("DurableQuizManager", () => {
       expect(await durableQuizManager.getLiveStatus("guild123", "channel123")).toEqual(live);
     });
 
+    it("returns undefined while a running quiz has not set its status yet", async () => {
+      durableClientMock.getStatus = vi.fn().mockResolvedValue({ runtimeStatus: "Running", customStatus: null });
+      expect(await durableQuizManager.getLiveStatus("guild123", "channel123")).toBeUndefined();
+      durableClientMock.getStatus = vi.fn().mockResolvedValue({ runtimeStatus: "Running", customStatus: "starting" });
+      expect(await durableQuizManager.getLiveStatus("guild123", "channel123")).toBeUndefined();
+    });
+
     it("returns undefined once the quiz has finished", async () => {
       durableClientMock.getStatus = vi.fn().mockResolvedValue({ runtimeStatus: "Completed", customStatus: { phase: "finished" } });
       expect(await durableQuizManager.getLiveStatus("guild123", "channel123")).toBeUndefined();

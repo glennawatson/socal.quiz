@@ -230,5 +230,36 @@ describe("EditQuestionCommand", () => {
       const response = (await command.handleModalSubmit(submission(validFields))) as any;
       expect(response.data.content).toContain("down");
     });
+
+    it("keeps an explanation that was written, and asks for answers when the field is missing", async () => {
+      await command.handleModalSubmit(submission({ ...validFields, explanation: " Six. " }));
+      expect(storage.upsertQuestionBank.mock.calls[0]![0].questions[0].explanation).toBe("Six.");
+
+      const { answers: _answers, ...withoutAnswers } = validFields;
+      expect(await command.handleModalSubmit(submission(withoutAnswers))).toEqual(
+        createEphemeralResponse("Give between 2 and 6 answers, one per line."),
+      );
+    });
+  });
+
+  describe("execute edges", () => {
+    it("leaves the correct number blank when the question has lost its right answer, and notes a current picture", async () => {
+      storage.getQuestionBank.mockResolvedValue({
+        guildId: "guild",
+        name: "my_bank",
+        questions: [{ ...createQuestion(), correctAnswerId: "gone", imagePartitionKey: "p" }],
+      });
+      const response = (await command.execute(slash([bankOption, questionOption(1)]))) as any;
+      const labels = response.data.components;
+      // An empty value is left out of the input, so the field shows blank.
+      expect(labels[2].component.value).toBeUndefined();
+      expect(labels[4].description).toBe("Leave empty to keep the current picture.");
+    });
+
+    it("reports storage errors", async () => {
+      storage.getQuestionBank.mockRejectedValue(new Error("down"));
+      const response = (await command.execute(slash([bankOption, questionOption(1)]))) as any;
+      expect(response.data.content).toContain("down");
+    });
   });
 });

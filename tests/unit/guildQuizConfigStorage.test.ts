@@ -196,6 +196,24 @@ describe("GuildQuizConfigStorage", () => {
     });
   });
 
+  describe("listGuildConfigs", () => {
+    it("lists only the guild-wide configs, read back from their columns", async () => {
+      const config: GuildQuizConfig = {
+        guildId: "guild-1",
+        scope: "default",
+        schedules: [{ scheduleId: "s", bankName: "B", channelId: "c", daysOfWeek: [1], timeUtc: "19:30" }],
+      };
+      await storage.upsertConfig(config);
+      const stored = tableClientMock.upsertEntity.mock.calls[0][0];
+      tableClientMock.listEntities = vi.fn(async function* () {
+        yield stored;
+      });
+
+      expect(await storage.listGuildConfigs()).toEqual([config]);
+      expect(tableClientMock.listEntities).toHaveBeenCalledWith({ queryOptions: { filter: "RowKey eq 'default'" } });
+    });
+  });
+
   describe("deleteConfig", () => {
     it("should delegate to deleteEntity with correct args", async () => {
       await storage.deleteConfig("guild-1", "bank-a");

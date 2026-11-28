@@ -15,6 +15,7 @@ import {
   limitText,
   MaxContent,
   MaxEmbedDescription,
+  playerAnswerText,
   teamScores,
 } from "../../src/handlers/quizMessages.ts";
 import type { QuizRound } from "../../src/handlers/quizState.interfaces.ts";
@@ -293,6 +294,69 @@ describe("quizMessages", () => {
       expect(buildRevealText(quiz, { ...choice, type: "typed" }, { userId: "u", text: "Lyon", elapsedMs: 0 })).toContain(
         "You answered Lyon.",
       );
+    });
+
+    it("falls back when a question is missing its answer", () => {
+      const quiz = makeQuizState();
+      expect(correctAnswerText(quiz, { ...choice, type: "typed", acceptedAnswers: undefined })).toBe("London");
+      expect(correctAnswerText(quiz, { ...choice, type: "typed", acceptedAnswers: [], answers: [] })).toBe("");
+      expect(correctAnswerText(quiz, { ...choice, type: "number" })).toBe("");
+      expect(correctAnswerText(quiz, { ...choice, correctAnswerId: "gone" })).toBe("");
+    });
+
+    it("describes what a player picked, typed or ordered", () => {
+      const quiz = makeQuizState();
+      expect(playerAnswerText(quiz, choice, { userId: "u", answerId: "a3", elapsedMs: 0 })).toBe("C · Rome");
+      expect(playerAnswerText(quiz, choice, { userId: "u", answerId: "gone", elapsedMs: 0 })).toBe("?");
+      expect(playerAnswerText(quiz, { ...choice, type: "order" }, { userId: "u", text: "b a", elapsedMs: 0 })).toBe("B, A");
+      expect(playerAnswerText(quiz, { ...choice, type: "typed" }, { userId: "u", elapsedMs: 0 })).toBe("");
+    });
+
+    it("names nobody as fastest when nobody scored in fastest finger", () => {
+      const quiz = makeQuizState({ format: "fastestFinger", correctUsersForQuestion: ["u"], lastPoints: {} });
+      expect(buildSummaryMessage(quiz, choice, 1, undefined).embeds![0]!.description).not.toContain("Fastest");
+    });
+  });
+
+  describe("other edges", () => {
+    it("averages a team over its members, counting a member with no score as zero", () => {
+      const quiz = makeQuizState({ teams: { a: "red", b: "red" } });
+      expect(teamScores(quiz, { a: 10 })).toEqual({ red: 5 });
+    });
+
+    it("shows team standings in the final results", () => {
+      const quiz = makeQuizState({ teams: { a: "red" }, totalScores: { a: 5 } });
+      expect(textOf(buildFinalResultsMessage(quiz))).toContain("Team standings\n**1.** <@&red> — 5 points");
+    });
+
+    it("titles round results without a name when the round is gone", () => {
+      expect(textOf(buildRoundResultsMessage(resultsQuiz({ rounds: [], roundIndex: 0 })))).toContain("Round 1 results: \n");
+    });
+
+    it("announces a tie-breaker with nobody named when the tied list is missing", () => {
+      const body = buildTieBreakMessage(makeQuizState({ onlyUserIds: undefined }));
+      expect(body.allowed_mentions?.users).toEqual([]);
+    });
+
+    it("cuts an answer too long for a button label", () => {
+      const long = { ...choice, answers: [{ answerId: "a1", answer: "x".repeat(200) }, ...choice.answers.slice(1)] };
+      const [row] = buildQuestionButtons(makeQuizState(), long, "open");
+      const label = row!.components[0]!.label!;
+      expect(label).toHaveLength(80);
+      expect(label.endsWith("…")).toBe(true);
+    });
+
+    it("shows a typed question's wager button and explanation while open, and no buttons once closed", () => {
+      const quiz = makeQuizState({ rules: { speedBonus: false, streakBonus: false, confidence: true, tieBreaker: false } });
+      const typed: Question = { ...choice, type: "number" };
+
+      const open = buildQuestionMessage(quiz, typed, 1, "open", undefined);
+      expect(open.components.flatMap((r) => r.components).map((b) => b.label)).toEqual(["✏️ Answer", "🔥 Wager"]);
+      expect(open.embeds[0]!.description).toContain("Press **Answer** and type a number.");
+      expect(open.embeds[0]!.description).toContain("🔥 buttons wager");
+
+      expect(buildQuestionButtons(quiz, typed, "closed")).toEqual([]);
+      expect(buildQuestionMessage(quiz, typed, 1, "paused", undefined).embeds[0]!.description).not.toContain("🔥 buttons wager");
     });
   });
 });

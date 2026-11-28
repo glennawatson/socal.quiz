@@ -30,6 +30,7 @@ import {
   tiedLeaders,
 } from "../handlers/quizProgress.ts";
 import { judgeQuestion } from "../handlers/scoring.ts";
+import { addScores } from "../handlers/scoreboard.ts";
 import { recordGame } from "../handlers/gameRecorder.ts";
 
 /** How often the question message's answer count is refreshed while answers come in. */
@@ -339,12 +340,10 @@ export const QuizOrchestrator: OrchestrationHandler = function* (context: Orches
         break;
       }
 
-      if (quiz.interQuestionMessages.length > 0) {
-        const message: InterQuestionMessage | undefined =
-          quiz.interQuestionMessages[(questionsShown - 1) % quiz.interQuestionMessages.length];
-        if (message) {
-          yield context.df.callActivity("PostInterQuestionMessage", { channelId: quiz.channelId, message });
-        }
+      // The messages take turns; with none, the slice is empty and nothing is posted.
+      const turn = (questionsShown - 1) % quiz.interQuestionMessages.length;
+      for (const message of quiz.interQuestionMessages.slice(turn, turn + 1)) {
+        yield context.df.callActivity("PostInterQuestionMessage", { channelId: quiz.channelId, message });
       }
 
       context.df.setCustomStatus(liveStatus(quiz, "between"));
@@ -388,7 +387,7 @@ export const QuizOrchestrator: OrchestrationHandler = function* (context: Orches
     quiz.correctUsersForQuestion = [...right];
     if (winner) {
       quiz.tieBreakWinner = winner.userId;
-      quiz.totalScores[winner.userId] = (quiz.totalScores[winner.userId] ?? 0) + 1;
+      quiz.totalScores = addScores(quiz.totalScores, { [winner.userId]: 1 });
     }
     yield context.df.callActivity("SendQuestionSummary", quiz);
     quiz.onlyUserIds = undefined;

@@ -2,12 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApplicationCommandOptionType } from "discord-api-types/v10";
 import { SkipRoundCommand } from "../../src/handlers/actions/skipRoundCommand.ts";
 import { SetQuizMasterRoleCommand } from "../../src/handlers/actions/setQuizMasterRoleCommand.ts";
+import { ExtendTimeCommand, PauseQuizCommand, ResumeQuizCommand } from "../../src/handlers/actions/quizControlCommands.ts";
 import {
   createEphemeralResponse,
   generateErrorResponse,
   generateOptionMissingErrorResponse,
+  getBooleanOptionValue,
   getIntegerOptionValue,
   getRoleOptionValue,
+  getUserOptionValue,
 } from "../../src/util/interactionHelpers.ts";
 
 /** Builds a slash command interaction; pass `null` for an interaction outside a guild. */
@@ -45,6 +48,55 @@ describe("SkipRoundCommand", () => {
   it("reports errors", async () => {
     quizManager.skipRound.mockRejectedValue(new Error("boom"));
     expect(await command.execute(interaction())).toEqual(generateErrorResponse(new Error("boom")));
+  });
+});
+
+describe("quiz control commands", () => {
+  let quizManager: Record<"extendTime" | "pauseQuiz" | "resumeQuiz", ReturnType<typeof vi.fn>>;
+  let factory: never;
+
+  beforeEach(() => {
+    quizManager = { extendTime: vi.fn(), pauseQuiz: vi.fn(), resumeQuiz: vi.fn() };
+    factory = { getQuizManager: vi.fn().mockResolvedValue(quizManager) } as never;
+  });
+
+  it("are registered with their names, and /extend_time takes 1 to 120 seconds", () => {
+    expect(new PauseQuizCommand(factory).data().name).toBe("pause_quiz");
+    expect(new ResumeQuizCommand(factory).data().name).toBe("resume_quiz");
+    expect(new ExtendTimeCommand(factory).data().toJSON().options).toEqual([
+      expect.objectContaining({ name: "seconds", min_value: 1, max_value: 120, required: false }),
+    ]);
+  });
+
+  it("adds the seconds asked for, or 10", async () => {
+    const seconds = { name: "seconds", type: ApplicationCommandOptionType.Integer, value: 30 };
+    expect(await new ExtendTimeCommand(factory).execute(interaction([seconds]))).toEqual(
+      createEphemeralResponse("Added 30 seconds to the question."),
+    );
+    expect(await new ExtendTimeCommand(factory).execute(interaction())).toEqual(
+      createEphemeralResponse("Added 10 seconds to the question."),
+    );
+    expect(quizManager.extendTime.mock.calls).toEqual([
+      ["guild", "channel", 30],
+      ["guild", "channel", 10],
+    ]);
+  });
+
+  it("pauses and resumes the channel's quiz", async () => {
+    expect(await new PauseQuizCommand(factory).execute(interaction())).toEqual(
+      createEphemeralResponse("Paused. Use /resume_quiz to carry on."),
+    );
+    expect(await new ResumeQuizCommand(factory).execute(interaction())).toEqual(createEphemeralResponse("Resumed."));
+    expect(quizManager.pauseQuiz).toHaveBeenCalledWith("guild", "channel");
+    expect(quizManager.resumeQuiz).toHaveBeenCalledWith("guild", "channel");
+  });
+
+  it("need a guild and report errors", async () => {
+    expect(await new PauseQuizCommand(factory).execute(interaction([], null))).toEqual(
+      generateOptionMissingErrorResponse("guild id"),
+    );
+    quizManager.resumeQuiz.mockRejectedValue(new Error("no quiz"));
+    expect(await new ResumeQuizCommand(factory).execute(interaction())).toEqual(generateErrorResponse(new Error("no quiz")));
   });
 });
 
@@ -107,6 +159,20 @@ describe("option helpers", () => {
   it("reads integer and role options by name and type", () => {
     expect(getIntegerOptionValue(options, "round")).toBe(3);
     expect(getRoleOptionValue(options, "role")).toBe("r");
+  });
+
+  it("reads boolean and user options only when they have that type", () => {
+    const more = [
+      { name: "shuffle", type: ApplicationCommandOptionType.Boolean, value: true },
+      { name: "player", type: ApplicationCommandOptionType.User, value: "u1" },
+    ] as never[];
+    expect(getBooleanOptionValue(more, "shuffle")).toBe(true);
+    expect(getUserOptionValue(more, "player")).toBe("u1");
+    expect(getBooleanOptionValue(more, "player")).toBeUndefined();
+    expect(getUserOptionValue(more, "shuffle")).toBeUndefined();
+    expect(getBooleanOptionValue(undefined, "shuffle")).toBeUndefined();
+    // A focused autocomplete option carries partial text, not a number.
+    expect(getIntegerOptionValue([{ name: "round", type: ApplicationCommandOptionType.Integer, value: "1" }] as never[], "round")).toBeUndefined();
   });
 
   it("ignores options of a different type or that are missing", () => {

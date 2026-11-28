@@ -224,8 +224,9 @@ export function buildRoundStartMessage(
       }),
     ),
   ];
-  if ((round.pointsMultiplier ?? 1) !== 1) {
-    components.push(text(`**${t(locale, "doublePoints", { multiplier: round.pointsMultiplier ?? 1 })}**`));
+  const multiplier = round.pointsMultiplier ?? 1;
+  if (multiplier !== 1) {
+    components.push(text(`**${t(locale, "doublePoints", { multiplier })}**`));
   }
   return containerMessage(Colour.Round, components);
 }
@@ -266,8 +267,9 @@ export function buildFinalResultsMessage(quiz: QuizState): RESTPostAPIChannelMes
     return containerMessage(Colour.Winner, [text(`## ${t(locale, "quizOver")}`), text(t(locale, "nobodyScored"))]);
   }
 
+  // The podium only holds ranks 1 to 3, one medal each.
   const podiumLines = podium.map(
-    (entry) => `${Medals[entry.rank - 1] ?? ""} <@${entry.userId}> — ${points(locale, entry.score)}`,
+    (entry) => `${Medals.slice(entry.rank - 1, entry.rank).join("")} <@${entry.userId}> — ${points(locale, entry.score)}`,
   );
   const winners = podium.filter((entry) => entry.rank === 1).map((entry) => `<@${entry.userId}>`);
   const components = [
@@ -471,6 +473,21 @@ export function buildQuestionMessage(
 }
 
 /**
+ * Names an answer by the letter players saw and its text.
+ *
+ * @param quiz - The quiz state.
+ * @param question - The question.
+ * @param answerId - The answer.
+ * @returns For example "B · Paris", or undefined if the question has no such answer.
+ */
+function lettered(quiz: QuizState, question: Question, answerId: string | undefined): string | undefined {
+  const found = displayedAnswers(quiz, question)
+    .entries()
+    .find(([, answer]) => answer.answerId === answerId);
+  return found ? `${letter(found[0])} · ${found[1].answer}` : undefined;
+}
+
+/**
  * Describes the right answer in words.
  *
  * @param quiz - The quiz state.
@@ -488,11 +505,8 @@ export function correctAnswerText(quiz: QuizState, question: Question): string {
       return question.answers.map((a) => letter(shown.indexOf(a.answerId))).join(", ");
     }
     case QuestionType.Choice:
-    case QuestionType.TrueFalse: {
-      const answers = displayedAnswers(quiz, question);
-      const index = answers.findIndex((a) => a.answerId === question.correctAnswerId);
-      return index >= 0 ? `${letter(index)} · ${answers[index]?.answer ?? ""}` : "";
-    }
+    case QuestionType.TrueFalse:
+      return lettered(quiz, question, question.correctAnswerId) ?? "";
   }
 }
 
@@ -506,11 +520,10 @@ export function correctAnswerText(quiz: QuizState, question: Question): string {
  */
 export function playerAnswerText(quiz: QuizState, question: Question, answer: RecordedAnswer): string {
   if (isButtonQuestion(question)) {
-    const answers = displayedAnswers(quiz, question);
-    const index = answers.findIndex((a) => a.answerId === answer.answerId);
-    return index >= 0 ? `${letter(index)} · ${answers[index]?.answer ?? ""}` : "?";
+    return lettered(quiz, question, answer.answerId) ?? "?";
   }
-  if ((question.type ?? QuestionType.Choice) === QuestionType.Order) {
+  // Only choice questions may leave the type unset, and they were handled above.
+  if (question.type === QuestionType.Order) {
     const shown = displayedAnswers(quiz, question).map((a) => a.answerId);
     return parseOrderGuess(answer.text, shown)
       .map((id) => letter(shown.indexOf(id)))
