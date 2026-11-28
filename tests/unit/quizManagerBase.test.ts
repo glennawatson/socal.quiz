@@ -36,6 +36,9 @@ class QuizManagerBaseImpl extends QuizManagerBase {
   public async getLiveStatus(_guildId: string, _channelId: string): Promise<LiveStatus | undefined> {
     return this.live;
   }
+  public async correctPlayer(): Promise<boolean> {
+    return this.running;
+  }
 
   constructor(rest: REST, quizStorage: IQuestionStorage, configStorage: GuildQuizConfigStorage) {
     super(rest, quizStorage, configStorage);

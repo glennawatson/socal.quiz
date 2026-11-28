@@ -21,6 +21,19 @@ export interface GameRecord {
   /** Final points per player. */
   scores: Record<string, number>;
   questionStats: QuestionStatView[];
+  /** What the game added to each player's saved totals, so it can be voided. Missing from older games. */
+  statsChanges?: Record<string, PlayerStatsChange> | undefined;
+}
+
+/** What one game added to one player's saved totals. */
+export interface PlayerStatsChange {
+  points: number;
+  games: number;
+  wins: number;
+  podiums: number;
+  correct: number;
+  answered: number;
+  perfectRounds: number;
 }
 
 /** Recent games with the players' display names. */

@@ -5,6 +5,7 @@ import { QuizManagerBase } from "../../../src/handlers/quizManagerBase.ts";
 import { GuildQuizConfigStorage } from "../../../src/util/guildQuizConfigStorage.ts";
 import type { AnswerEvent } from "../../../src/handlers/answerEvent.interfaces.ts";
 import type { LiveStatus } from "../../../src/handlers/quizProgress.ts";
+import type { PlayerCorrection } from "../../../src/handlers/playerCorrection.ts";
 import { defaultQuizConfig } from "../../../shared/quizConfig.interfaces.ts";
 
 export class MockQuizManager extends QuizManagerBase {
@@ -28,6 +29,10 @@ export class MockQuizManager extends QuizManagerBase {
 
   public async getLiveStatus(_guildId: string, _channelId: string): Promise<LiveStatus | undefined> {
     return undefined;
+  }
+
+  public async correctPlayer(_guildId: string, _channelId: string, _correction: PlayerCorrection): Promise<boolean> {
+    return false;
   }
 
   constructor() {

@@ -11,7 +11,7 @@ vi.mock("../../src/util/config.ts", () => ({
   },
 }));
 
-import { addGameToStats, passWinnerRole, recordGame } from "../../src/handlers/gameRecorder.ts";
+import { addGameToStats, gameStatsChange, passWinnerRole, recordGame } from "../../src/handlers/gameRecorder.ts";
 import { newAchievements } from "../../src/handlers/achievements.ts";
 import { Config } from "../../src/util/config.ts";
 import { emptyStats, periodsFor, type PlayerStats } from "../../src/util/playerStatsStorage.ts";
@@ -41,8 +41,34 @@ describe("periodsFor", () => {
 });
 
 describe("addGameToStats", () => {
+  it("works out what the game adds, placing only the top three", () => {
+    expect(gameStatsChange(finished(), "u1", 1)).toEqual({
+      points: 500,
+      games: 1,
+      wins: 1,
+      podiums: 1,
+      correct: 5,
+      answered: 5,
+      perfectRounds: 1,
+    });
+    expect(gameStatsChange(finished(), "u3", 4)).toEqual({
+      points: 0,
+      games: 1,
+      wins: 0,
+      podiums: 0,
+      correct: 0,
+      answered: 2,
+      perfectRounds: 0,
+    });
+  });
+
   it("adds the game to a player's totals", () => {
-    const stats = addGameToStats({ ...emptyStats("u1", "all"), points: 50, games: 1, bestStreak: 7 }, finished(), "u1", 1);
+    const stats = addGameToStats(
+      { ...emptyStats("u1", "all"), points: 50, games: 1, bestStreak: 7 },
+      finished(),
+      "u1",
+      gameStatsChange(finished(), "u1", 1),
+    );
     expect(stats).toEqual({
       userId: "u1",
       period: "all",
@@ -118,6 +144,13 @@ describe("recordGame", () => {
         questionStats: [{ questionId: "q1", question: "?", roundIndex: 0, answered: 3, correct: 2 }],
       }),
     );
+  });
+
+  it("keeps what the game added to each player, so it can be voided", async () => {
+    await recordGame(finished());
+    const record = vi.mocked(Config.gameHistoryStorage.add).mock.calls[0]![0];
+    expect(Object.keys(record.statsChanges!)).toEqual(["u1", "u2", "u3"]);
+    expect(record.statsChanges!["u2"]).toMatchObject({ points: 300, wins: 0, podiums: 1 });
   });
 
   it("posts nothing when nobody earned an achievement", async () => {

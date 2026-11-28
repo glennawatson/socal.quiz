@@ -616,6 +616,27 @@ describe("CommandManager", () => {
       );
     });
 
+    it("registers the maintenance commands, with /void_game only when the game history is available", async () => {
+      const names = async (gameHistory: unknown) => {
+        const manager = new CommandManager(
+          {} as any,
+          { getQuestionBankNames: vi.fn() } as any,
+          clientId,
+          { put: putSpy } as any,
+          quizMasterAccess,
+          configStorageMock,
+          {} as any,
+          undefined,
+          gameHistory as any,
+        );
+        await manager.registerDefaultCommands(guildId);
+        return (putSpy.mock.calls.at(-1)[1].body as { name: string }[]).map((c) => c.name);
+      };
+
+      expect(await names({})).toEqual(expect.arrayContaining(["adjust_player", "adjust_stats", "reset_stats", "void_game"]));
+      expect(await names(undefined)).not.toContain("void_game");
+    });
+
     it.each([
       "start_quiz",
       "stop_quiz",
@@ -629,6 +650,10 @@ describe("CommandManager", () => {
       "delete_question_from_bank",
       "delete_question_bank",
       "web_editor",
+      "adjust_player",
+      "adjust_stats",
+      "reset_stats",
+      "void_game",
     ])("lets only quizmasters use /%s: the configured role is allowed, other members are refused", async (name) => {
       quizMasterRoleId = "qm-role";
       const command = registerStub(name);

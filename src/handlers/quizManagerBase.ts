@@ -24,6 +24,7 @@ import type { Question } from "../question.interfaces.ts";
 import { buildRounds, parseQuestionSelection, prepareAnswers } from "./quizRounds.ts";
 import type { AnswerEvent } from "./answerEvent.interfaces.ts";
 import type { LiveStatus } from "./quizProgress.ts";
+import type { PlayerCorrection } from "./playerCorrection.ts";
 import { resolveLocale, t } from "./i18n.ts";
 
 /** What the quizmaster asked for when starting a quiz. */
@@ -169,6 +170,16 @@ export abstract class QuizManagerBase {
    * @returns A promise that resolves when the quiz has been told.
    */
   public abstract resumeQuiz(guildId: string, channelId: string): Promise<void>;
+
+  /**
+   * Sends a quizmaster's fix to a player to the quiz running in a channel.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @param correction - The fix.
+   * @returns Whether a quiz was running to receive it.
+   */
+  public abstract correctPlayer(guildId: string, channelId: string, correction: PlayerCorrection): Promise<boolean>;
 
   /**
    * Passes a player's answer or hint request to the running quiz.

@@ -27,13 +27,13 @@ const game = (gameId: string, endedAt = "2026-11-28T20:00:00Z"): GameRecord => (
 });
 
 describe("GameHistoryStorage", () => {
-  let table: Record<"createTable" | "upsertEntity" | "listEntities", ReturnType<typeof vi.fn>>;
+  let table: Record<"createTable" | "upsertEntity" | "listEntities" | "deleteEntity", ReturnType<typeof vi.fn>>;
   let storage: GameHistoryStorage;
   const saved = process.env.AZURE_STORAGE_CONNECTION_STRING;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    table = { createTable: vi.fn(), upsertEntity: vi.fn(), listEntities: vi.fn() };
+    table = { createTable: vi.fn(), upsertEntity: vi.fn(), listEntities: vi.fn(), deleteEntity: vi.fn() };
     storage = new GameHistoryStorage(undefined, table as never);
   });
 
@@ -83,6 +83,17 @@ describe("GameHistoryStorage", () => {
 
     expect(games.map((g) => g.gameId)).toEqual(["x", "y"]);
     expect(games[0]).toMatchObject({ winners: [], scores: {}, questionStats: [] });
+  });
+
+  it("keeps what each game added to players, and removes a game by its key", async () => {
+    const changes = { w: { points: 300, games: 1, wins: 1, podiums: 1, correct: 3, answered: 3, perfectRounds: 0 } };
+    await storage.add({ ...game("g1"), statsChanges: changes });
+    const entity = table.upsertEntity.mock.calls[0]![0] as { rowKey: string };
+    table.listEntities.mockReturnValue(listOf([entity]));
+    expect((await storage.list("g"))[0]!.statsChanges).toEqual(changes);
+
+    await storage.remove(game("g1"));
+    expect(table.deleteEntity).toHaveBeenCalledWith("g", entity.rowKey);
   });
 
   it("returns twenty games by default", async () => {

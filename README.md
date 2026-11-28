@@ -77,6 +77,12 @@ The bot's messages to players are in English, Spanish, French or German, followi
 
 Quizmasters are members of a Discord role chosen with `/set_quizmaster_role` or on the website's settings page. When the bot first joins a server it uses an existing "Quiz Master" (or older "QuizAdmin") role, or creates a "Quiz Master" role. The server owner and anyone with Manage Server are always quizmasters. Only server managers can change which role it is.
 
+### Fixing mistakes
+
+- **During a game**, `/adjust_player` changes a player's score or place straight away. The control room shows the change, and the round and final results include it. A player who is removed has no score, the game does not count for them, and their later answers are ignored.
+- **After a game**, `/void_game` takes the game back off everyone's leaderboard totals for all time and for the month and week it was played, and removes it from the history. Run `/start_quiz` to play it again. Achievements earned in a voided game are kept. Games saved before this command existed are voided from their scores: points, the game, wins and podiums.
+- `/adjust_stats` and `/reset_stats` fix one player's saved totals directly.
+
 ## Bot permissions
 
 Invite the bot with the `bot` and `applications.commands` scopes. Set the application's Interactions Endpoint URL to the deployed `interactions` function, since the bot gets everything over HTTP and never opens a gateway connection.
@@ -108,6 +114,10 @@ Commands with a bank name option support autocomplete.
 | `/delete_question_from_bank` | Quizmaster | Delete a question from a bank |
 | `/delete_question_bank` | Quizmaster | Delete a whole bank |
 | `/web_editor` | Quizmaster | Get private buttons that open the website's question editor (straight to a bank if one is named), control room and settings |
+| `/adjust_player` | Quizmaster | Fix a player in the game running in this channel: add or take away points, set their game total, bring them back in after a knockout, or remove them from the game |
+| `/adjust_stats` | Quizmaster | Add to or take from a player's saved leaderboard points, wins and games (all time, this month and this week) |
+| `/reset_stats` | Quizmaster | Clear a player's saved totals and achievements in every period; needs `confirm` set to True |
+| `/void_game` | Quizmaster | Undo a finished game's points and stats and remove it from the history, so it can be played again |
 | `/set_quizmaster_role` | Manage Server | Choose the Discord role whose members are quizmasters |
 | `/leaderboard` | Anyone | The server's top players this week, this month or all time |
 | `/stats` | Anyone | A player's totals and achievements, shown privately |

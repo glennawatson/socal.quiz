@@ -51,6 +51,24 @@ describe("DurableQuizManager", () => {
     });
   });
 
+  describe("correctPlayer", () => {
+    it("sends a fix to the running quiz", async () => {
+      durableClientMock.getStatus = vi.fn().mockResolvedValue({ runtimeStatus: "Running", customStatus: { phase: "between" } });
+      durableClientMock.raiseEvent = vi.fn().mockResolvedValue(undefined);
+      const correction = { userId: "u", kind: "add" as const, points: 5 };
+
+      expect(await durableQuizManager.correctPlayer("guild123", "channel123", correction)).toBe(true);
+      expect(durableClientMock.raiseEvent).toHaveBeenCalledWith("guild123-channel123", "correctPlayer", correction, {});
+    });
+
+    it("says when no quiz is running to fix", async () => {
+      durableClientMock.getStatus = vi.fn().mockResolvedValue({ runtimeStatus: "Completed", customStatus: {} });
+      durableClientMock.raiseEvent = vi.fn();
+      expect(await durableQuizManager.correctPlayer("guild123", "channel123", { userId: "u", kind: "revive", points: 0 })).toBe(false);
+      expect(durableClientMock.raiseEvent).not.toHaveBeenCalled();
+    });
+  });
+
   describe("getLiveStatus", () => {
     it("returns the custom status of a running quiz", async () => {
       const live = { phase: "question", questionId: "q1" };

@@ -32,6 +32,8 @@ import type { GuildQuizConfigStorage } from "../../util/guildQuizConfigStorage.t
 import { SkipRoundCommand } from "./skipRoundCommand.ts";
 import { SetQuizMasterRoleCommand } from "./setQuizMasterRoleCommand.ts";
 import { WebEditorCommand } from "./webEditorCommand.ts";
+import { AdjustPlayerCommand, AdjustStatsCommand, ResetStatsCommand, VoidGameCommand } from "./maintenanceCommands.ts";
+import type { GameHistoryStorage } from "../../util/gameHistoryStorage.ts";
 
 /** Registers and routes Discord slash commands and modal submissions, enforcing quizmaster permissions. */
 export class CommandManager {
@@ -45,6 +47,7 @@ export class CommandManager {
   private readonly configStorage: GuildQuizConfigStorage;
   private readonly playerStats: PlayerStatsStorage | undefined;
   private readonly webClientUrl: string | undefined;
+  private readonly gameHistory: GameHistoryStorage | undefined;
 
   /**
    * @param quizStateManager - The factory manager for quiz instances.
@@ -55,6 +58,7 @@ export class CommandManager {
    * @param configStorage - The guild quiz config, where the quizmaster role is saved.
    * @param playerStats - Player stats, for /leaderboard and /stats.
    * @param webClientUrl - Where the website is hosted, for /web_editor.
+   * @param gameHistory - Finished games, for /void_game.
    */
   constructor(
     quizStateManager: QuizManagerFactoryManager,
@@ -65,9 +69,11 @@ export class CommandManager {
     configStorage: GuildQuizConfigStorage,
     playerStats?: PlayerStatsStorage,
     webClientUrl?: string,
+    gameHistory?: GameHistoryStorage,
   ) {
     this.playerStats = playerStats;
     this.webClientUrl = webClientUrl;
+    this.gameHistory = gameHistory;
     this.quizStateManager = quizStateManager;
     this.questionStorage = questionStorage;
     this.clientId = clientId;
@@ -91,6 +97,10 @@ export class CommandManager {
     "pause_quiz",
     "resume_quiz",
     "web_editor",
+    "adjust_player",
+    "adjust_stats",
+    "reset_stats",
+    "void_game",
   ]);
 
   /** Commands only members with Manage Server may use. */
@@ -250,9 +260,13 @@ export class CommandManager {
     this.registerCommand(new ResumeQuizCommand(this.quizStateManager));
     this.registerCommand(new PracticeCommand(this.questionStorage));
     this.registerCommand(new WebEditorCommand(this.webClientUrl));
+    this.registerCommand(new AdjustPlayerCommand(this.quizStateManager));
     if (this.playerStats) {
       this.registerCommand(new LeaderboardCommand(this.playerStats));
       this.registerCommand(new StatsCommand(this.playerStats));
+      this.registerCommand(new AdjustStatsCommand(this.playerStats));
+      this.registerCommand(new ResetStatsCommand(this.playerStats));
+      if (this.gameHistory) this.registerCommand(new VoidGameCommand(this.playerStats, this.gameHistory));
     }
     await this.registerCommandsForGuild(guildId);
   }

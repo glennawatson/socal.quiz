@@ -494,6 +494,56 @@ describe("QuizOrchestrator", () => {
     });
   });
 
+  describe("player corrections", () => {
+    const correct = (result: unknown): Step => ({ event: QuizEvent.Correct, result });
+
+    it("applies a fix during a question without closing it, and shows it live", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]);
+      const result = run(quiz, [correct({ userId: "user9", kind: "add", points: 40 }), answer("q1", "user1", true), "timer"]);
+
+      expect(result.names.filter((n) => n === "PostQuestion")).toHaveLength(1);
+      expect(result.statuses.some((s) => (s as unknown as { leaders: { userId: string }[] }).leaders.some((l) => l.userId === "user9"))).toBe(true);
+      expect(result.last("ShowFinalResults").totalScores).toEqual({ user1: 100, user9: 40 });
+    });
+
+    it("applies fixes between questions and between rounds without moving on", () => {
+      const quiz = createQuizState([
+        { name: "A", questions: [createQuestion("q1"), createQuestion("q2")] },
+        { name: "B", questions: [createQuestion("q3")] },
+      ]);
+      const result = run(quiz, [
+        answer("q1", "user1", true),
+        "timer",
+        correct({ userId: "user1", kind: "set", points: 500 }),
+        "timer",
+        "timer",
+        correct({ userId: "user1", kind: "add", points: 1 }),
+        "timer",
+        "timer",
+      ]);
+
+      expect(result.all("PostQuestion").map((q) => q.currentQuestionId)).toEqual(["q1", "q2", "q3"]);
+      // Set to 500 mid-round, the round's 100 then joined the total; one more point was added between rounds.
+      expect(result.last("ShowFinalResults").totalScores).toEqual({ user1: 501 });
+    });
+
+    it("ignores a fix that is not valid", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1"), createQuestion("q2")] }]);
+      const result = run(quiz, [correct({ kind: "add" }), "timer", correct("garbage"), "timer", "timer"]);
+      expect(result.last("ShowFinalResults").totalScores).toEqual({});
+    });
+
+    it("clears the round once it is in the totals, so the standings between rounds count it once", () => {
+      const quiz = createQuizState([
+        { name: "A", questions: [createQuestion("q1")] },
+        { name: "B", questions: [createQuestion("q2")] },
+      ]);
+      const result = run(quiz, [answer("q1", "user1", true), "timer", "timer", "timer"]);
+      const between = result.statuses.filter((s) => s.phase === "between")[0] as unknown as { leaders: { score: number }[] };
+      expect(between.leaders).toEqual([{ userId: "user1", score: 100 }]);
+    });
+  });
+
   describe("quizmaster controls", () => {
     it("stops without results when cancelled during a question, and cancels both timers", () => {
       const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]);

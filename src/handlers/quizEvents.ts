@@ -14,6 +14,8 @@ export const QuizEvent = {
   Pause: "pauseQuiz",
   /** The quizmaster resumed a paused question. */
   Resume: "resumeQuiz",
+  /** The quizmaster fixed a player's score or place in the game; the payload is a `PlayerCorrection`. */
+  Correct: "correctPlayer",
 } as const;
 
 /** Union of the quiz's external event names. */

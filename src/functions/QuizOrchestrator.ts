@@ -25,10 +25,12 @@ import {
   finishRound,
   isKnockoutDecided,
   liveStatus,
+  type LiveStatus,
   recordAnswer,
   startQuestion,
   tiedLeaders,
 } from "../handlers/quizProgress.ts";
+import { applyCorrection, isPlayerCorrection } from "../handlers/playerCorrection.ts";
 import { judgeQuestion } from "../handlers/scoring.ts";
 import { addScores } from "../handlers/scoreboard.ts";
 import { recordGame } from "../handlers/gameRecorder.ts";
@@ -114,11 +116,28 @@ function timerAt(context: OrchestrationContext, at: number): TimerTask {
 }
 
 /**
- * Waits for a timer, or for the quizmaster to move on, skip the round, or stop.
- * A timer that does not win is cancelled so the orchestration can finish.
+ * Applies a quizmaster's fix to a player, if the event carries a valid one, and shows the new standings.
+ *
+ * @param context - The orchestration context.
+ * @param quiz - The quiz state, updated in place.
+ * @param task - The completed correction event.
+ * @param phase - What the quiz is doing, for the live status.
+ */
+function correctPlayer(context: OrchestrationContext, quiz: QuizState, task: Task, phase: LiveStatus["phase"]): void {
+  const correction: unknown = task.result;
+  if (isPlayerCorrection(correction)) {
+    applyCorrection(quiz, correction);
+    context.df.setCustomStatus(liveStatus(quiz, phase));
+  }
+}
+
+/**
+ * Waits for a timer, or for the quizmaster to move on, skip the round, or stop. Fixes to players are applied as
+ * they arrive without ending the wait. A timer that does not win is cancelled so the orchestration can finish.
  *
  * @param context - The orchestration context.
  * @param waits - The shared event waits.
+ * @param quiz - The quiz state, for fixes to players.
  * @param durationMs - How long the timer runs; `undefined` waits only for the quizmaster.
  * @yields The race between the timer and the quizmaster's events.
  * @returns How the wait ended.
@@ -126,26 +145,35 @@ function timerAt(context: OrchestrationContext, at: number): TimerTask {
 function* waitForQuizmaster(
   context: OrchestrationContext,
   waits: EventWaits,
+  quiz: QuizState,
   durationMs: number | undefined,
 ): Generator<Task, WaitOutcome, unknown> {
   const timer = durationMs === undefined ? undefined : timerAt(context, now(context) + durationMs);
-  const next = waits.get(QuizEvent.NextQuestion);
-  const skipRound = waits.get(QuizEvent.SkipRound);
-  const cancel = waits.get(QuizEvent.Cancel);
 
-  const winner: unknown = yield context.df.Task.any(
-    timer ? [timer, next, skipRound, cancel] : [next, skipRound, cancel],
-  );
-  waits.consume(winner);
+  for (;;) {
+    const next = waits.get(QuizEvent.NextQuestion);
+    const skipRound = waits.get(QuizEvent.SkipRound);
+    const cancel = waits.get(QuizEvent.Cancel);
+    const correct = waits.get(QuizEvent.Correct);
+    const winner: unknown = yield context.df.Task.any(
+      timer ? [timer, next, skipRound, cancel, correct] : [next, skipRound, cancel, correct],
+    );
+    waits.consume(winner);
 
-  if (timer && winner !== timer) {
-    timer.cancel();
+    if (winner === correct) {
+      correctPlayer(context, quiz, correct, "between");
+      continue;
+    }
+
+    if (timer && winner !== timer) {
+      timer.cancel();
+    }
+
+    if (winner === cancel) return "cancel";
+    if (winner === skipRound) return "skipRound";
+    if (winner === next) return "next";
+    return "timer";
   }
-
-  if (winner === cancel) return "cancel";
-  if (winner === skipRound) return "skipRound";
-  if (winner === next) return "next";
-  return "timer";
 }
 
 /**
@@ -180,8 +208,14 @@ function* runQuestion(
     const cancel = waits.get(QuizEvent.Cancel);
     const extend = waits.get(QuizEvent.Extend);
     const pause = waits.get(QuizEvent.Pause);
-    const winner: unknown = yield context.df.Task.any([timer, refresh, answer, next, skipRound, cancel, extend, pause]);
+    const correct = waits.get(QuizEvent.Correct);
+    const winner: unknown = yield context.df.Task.any([timer, refresh, answer, next, skipRound, cancel, extend, pause, correct]);
     waits.consume(winner);
+
+    if (winner === correct) {
+      correctPlayer(context, quiz, correct, "question");
+      continue;
+    }
 
     if (winner === answer) {
       const event: unknown = answer.result;
@@ -347,7 +381,7 @@ export const QuizOrchestrator: OrchestrationHandler = function* (context: Orches
       }
 
       context.df.setCustomStatus(liveStatus(quiz, "between"));
-      const pause: WaitOutcome = yield* waitForQuizmaster(context, waits, pauseMs);
+      const pause: WaitOutcome = yield* waitForQuizmaster(context, waits, quiz, pauseMs);
       if (pause === "cancel") {
         return;
       }
@@ -358,12 +392,14 @@ export const QuizOrchestrator: OrchestrationHandler = function* (context: Orches
 
     finishRound(quiz, questionsPlayed);
     yield context.df.callActivity("ShowRoundResults", quiz);
+    // The round is now in the totals; clear it so the live standings and score fixes do not count it twice.
+    quiz.roundScores = {};
     context.df.setCustomStatus(liveStatus(quiz, "between"));
 
     const isLastRound = roundIndex === quiz.rounds.length - 1;
     if (!isLastRound && !gameDecided) {
       // Give players time to read the round results before the next round starts.
-      const pause: WaitOutcome = yield* waitForQuizmaster(context, waits, pauseMs);
+      const pause: WaitOutcome = yield* waitForQuizmaster(context, waits, quiz, pauseMs);
       if (pause === "cancel") {
         return;
       }

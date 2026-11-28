@@ -7,6 +7,7 @@ import type { AnswerEvent } from "./answerEvent.interfaces.ts";
 import type { GuildQuizConfigStorage } from "../util/guildQuizConfigStorage.ts";
 import { QuizEvent } from "./quizEvents.ts";
 import type { LiveStatus } from "./quizProgress.ts";
+import type { PlayerCorrection } from "./playerCorrection.ts";
 
 /**
  * Generates an instance ID based on guild and channel IDs.
@@ -203,6 +204,21 @@ export class DurableQuizManager extends QuizManagerBase {
    */
   public async resumeQuiz(guildId: string, channelId: string): Promise<void> {
     await this.raise(guildId, channelId, QuizEvent.Resume);
+  }
+
+  /**
+   * Raises the "correctPlayer" event on the channel's quiz, if one is running.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @param correction - The quizmaster's fix to a player.
+   * @returns Whether a quiz was running to receive it.
+   */
+  public async correctPlayer(guildId: string, channelId: string, correction: PlayerCorrection): Promise<boolean> {
+    // Without this check the event would wait unseen on a finished game.
+    if (!(await this.getLiveStatus(guildId, channelId))) return false;
+    await this.raise(guildId, channelId, QuizEvent.Correct, correction);
+    return true;
   }
 
   /**

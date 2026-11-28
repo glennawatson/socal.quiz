@@ -2,6 +2,7 @@ import { odata, RestError, TableClient, type TableEntity } from "@azure/data-tab
 import { Temporal } from "temporal-polyfill";
 import { fromJsonProperties, toJsonProperties } from "./tableJson.ts";
 import { throwError } from "./errorHelpers.ts";
+import type { PlayerStatsChange } from "../../shared/history.interfaces.ts";
 
 /** A leaderboard period: all time, a calendar month ("m:2026-11") or an ISO week ("w:2026-W48"). */
 export type StatsPeriod = string;
@@ -45,6 +46,29 @@ export function emptyStats(userId: string, period: StatsPeriod): PlayerStats {
     bestStreak: 0,
     perfectRounds: 0,
     achievements: [],
+  };
+}
+
+/**
+ * Adds a change to a player's totals, or takes it away. Counts never go below zero; points can, since lost wagers
+ * and quizmaster fixes can take points away.
+ *
+ * @param stats - The totals.
+ * @param change - What to add.
+ * @param direction - 1 to add the change, -1 to take it away.
+ * @returns The new totals.
+ */
+export function applyStatsChange(stats: PlayerStats, change: PlayerStatsChange, direction: 1 | -1): PlayerStats {
+  const count = (before: number, delta: number): number => Math.max(0, before + direction * delta);
+  return {
+    ...stats,
+    points: stats.points + direction * change.points,
+    games: count(stats.games, change.games),
+    wins: count(stats.wins, change.wins),
+    podiums: count(stats.podiums, change.podiums),
+    correct: count(stats.correct, change.correct),
+    answered: count(stats.answered, change.answered),
+    perfectRounds: count(stats.perfectRounds, change.perfectRounds),
   };
 }
 
@@ -136,6 +160,31 @@ export class PlayerStatsStorage {
       },
       "Replace",
     );
+  }
+
+  /**
+   * Lists every period's totals for one player.
+   *
+   * @param guildId - The guild.
+   * @param userId - The player.
+   * @returns The player's totals, one per period they have played in.
+   */
+  public async listPlayer(guildId: string, userId: string): Promise<PlayerStats[]> {
+    const entities = this.client.listEntities<TableEntity<PlayerStatsColumns>>({
+      queryOptions: { filter: odata`PartitionKey eq ${guildId} and userId eq ${userId}` },
+    });
+    return await Array.fromAsync(entities, fromEntity);
+  }
+
+  /**
+   * Deletes a player's totals for one period.
+   *
+   * @param guildId - The guild.
+   * @param stats - The totals to delete.
+   * @returns A promise that resolves when they are deleted.
+   */
+  public async remove(guildId: string, stats: PlayerStats): Promise<void> {
+    await this.client.deleteEntity(guildId, `${stats.period}|${stats.userId}`);
   }
 
   /**

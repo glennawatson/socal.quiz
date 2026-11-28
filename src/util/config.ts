@@ -168,6 +168,7 @@ export class Config {
           Config.playerStatsStorage,
           // Optional: without it /web_editor explains that the website is not set up.
           process.env.WEB_CLIENT_URL,
+          Config.gameHistoryStorage,
         ),
         Config.rest,
         Config.guildQuizConfigStorage,
