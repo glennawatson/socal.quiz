@@ -152,7 +152,7 @@ main.bicep             Azure infrastructure as code
 
 ## Deployment
 
-Infrastructure is defined in `main.bicep`, for an Azure Functions backend and an Azure Static Web Apps frontend. There is no deployment workflow at the moment.
+Infrastructure is defined in `main.bicep`, for an Azure Functions backend and an Azure Static Web Apps frontend.
 
 ## License
 
