@@ -84,7 +84,8 @@ export function buildPracticeCard(
       type: ComponentType.Button,
       custom_id: `practice_${question.questionId}_${a.answerId}_${score}_${asked}`,
       label: `${letter(i)} · ${a.answer}`.slice(0, 80),
-      style: ButtonStyle.Primary,
+      // Equal choices use Secondary, per Discord's button guidelines.
+      style: ButtonStyle.Secondary,
     })),
   };
   return { embeds: [embed], components: [row], allowed_mentions: { parse: [] } };

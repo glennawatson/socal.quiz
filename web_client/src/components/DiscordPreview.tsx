@@ -97,7 +97,7 @@ export function DiscordPreview({ question, label }: { question: DraftQuestion; l
           <div className="mt-2 flex flex-wrap gap-2">
             {buttons ? (
               question.answers.map((answer, index) => (
-                <span key={answer.answerId} className="max-w-full truncate rounded bg-[#5865f2] px-3 py-1.5 text-sm font-medium text-white">
+                <span key={answer.answerId} className="max-w-full truncate rounded bg-[#4e5058] px-3 py-1.5 text-sm font-medium text-white">
                   {answerStyle(index).letter} · {answer.answer || "…"}
                 </span>
               ))

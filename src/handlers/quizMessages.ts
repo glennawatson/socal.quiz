@@ -366,7 +366,8 @@ export function buildQuestionButtons(
         button(
           `answer_${id}_${answer.answerId}`,
           `${letter(index)} · ${answer.answer}${closed ? ` — ${picks.get(answer.answerId)?.length ?? 0}` : ""}`,
-          closed && answer.answerId === question.correctAnswerId ? ButtonStyle.Success : ButtonStyle.Primary,
+          // The answers matter equally, so Discord's guidelines call for Secondary; the right one turns green on close.
+          closed && answer.answerId === question.correctAnswerId ? ButtonStyle.Success : ButtonStyle.Secondary,
         ),
       ),
     );
