@@ -117,7 +117,7 @@ export async function passWinnerRole(guildId: string, winners: string[]): Promis
   const roleId = config?.winnerRoleId;
   if (!config || !roleId || winners.length === 0) return;
 
-  const previous = (config.lastWinnerUserIds ?? []).filter((userId) => !winners.includes(userId));
+  const previous = new Set(config.lastWinnerUserIds).difference(new Set(winners));
   try {
     for (const userId of previous) {
       await Config.rest.delete(Routes.guildMemberRole(guildId, userId, roleId), { reason: "Quiz champion handed on" });

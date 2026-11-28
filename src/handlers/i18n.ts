@@ -60,7 +60,7 @@ const English = {
   modalLabel: "Answer",
   modalNumber: "Your number",
   modalOrder: "Letters in order",
-} as const;
+} as const satisfies Record<string, string>;
 
 /** A piece of translatable text. */
 export type TextKey = keyof typeof English;

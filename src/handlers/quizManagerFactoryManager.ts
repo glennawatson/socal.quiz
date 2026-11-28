@@ -4,7 +4,7 @@ export type QuizManagerFactory = () => QuizManagerBase;
 
 /** Caches one QuizManagerBase per guild, creating instances on demand via a factory function. */
 export class QuizManagerFactoryManager {
-  private quizManagers: Map<string, Promise<QuizManagerBase>>;
+  private readonly quizManagers = new Map<string, QuizManagerBase>();
   private readonly quizFactory: QuizManagerFactory;
 
   /**
@@ -12,7 +12,6 @@ export class QuizManagerFactoryManager {
    */
   constructor(quizFactory: QuizManagerFactory) {
     this.quizFactory = quizFactory;
-    this.quizManagers = new Map();
   }
 
   /**
@@ -21,15 +20,13 @@ export class QuizManagerFactoryManager {
    * @param guildId - The ID of the guild.
    * @returns A promise that resolves to the quiz manager for the guild.
    */
-  public async getQuizManager(guildId: string): Promise<QuizManagerBase> {
-    const manager: QuizManagerBase | undefined = await this.quizManagers.getOrAdd(
-      guildId,
-      // eslint-disable-next-line @typescript-eslint/require-await -- Map stores Promise<T>, async wrapper required for type compatibility
-      async () => this.quizFactory(),
-    );
-
-    if (!manager)
-      throw new Error(`could not find a quiz manager for guild ${guildId}`);
-    return manager;
+  public getQuizManager(guildId: string): Promise<QuizManagerBase> {
+    let manager = this.quizManagers.get(guildId);
+    if (!manager) {
+      manager = this.quizFactory();
+      this.quizManagers.set(guildId, manager);
+    }
+    // Callers await this so a manager that needs async setup can be swapped in without changing them.
+    return Promise.resolve(manager);
   }
 }

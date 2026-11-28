@@ -19,7 +19,6 @@ export default defineConfig({
         "web_client/**",
         "tests/**",
         "shared/**",
-        "src/util/mapExtensions.ts",
         "**/*.interfaces.ts",
       ],
       reporter: ["text", "lcov"],

@@ -11,7 +11,6 @@ import {
   generateErrorResponse,
 } from "../util/interactionHelpers.js";
 import { GuildStorage } from "../util/guildStorage.js";
-import "../util/mapExtensions.js";
 import { QuizManagerFactoryManager } from "./quizManagerFactoryManager.js";
 import { REST } from "@discordjs/rest";
 import { DefaultConfigScope, type GuildQuizConfigStorage } from "../util/guildQuizConfigStorage.js";

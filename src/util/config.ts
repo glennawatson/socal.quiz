@@ -21,7 +21,6 @@ import { GameHistoryStorage } from "./gameHistoryStorage.js";
  * Call {@link Config.initialize} once at application startup before accessing
  * any static properties. Subsequent calls return the cached initialization promise.
  */
-// eslint-disable-next-line @typescript-eslint/no-extraneous-class -- Deliberate singleton pattern using static properties
 export class Config {
   public static token: string;
   public static clientId: string;

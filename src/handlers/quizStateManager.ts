@@ -1,6 +1,6 @@
 import type { Question } from "../question.interfaces.js";
 import { EmbedBuilder } from "@discordjs/builders";
-import { type APIMessage, Routes } from "discord-api-types/v10";
+import { type APIMessage, type RESTPatchAPIWebhookWithTokenMessageJSONBody, Routes } from "discord-api-types/v10";
 import { QuizImageStorage } from "../util/quizImageStorage.js";
 import { REST } from "@discordjs/rest";
 import type { QuizState } from "./quizState.interfaces.js";
@@ -170,7 +170,7 @@ export async function revealToPlayers(rest: REST, quiz: QuizState, question: Que
       if (!answer.token || !answer.applicationId) return;
       try {
         await rest.patch(Routes.webhookMessage(answer.applicationId, answer.token, "@original"), {
-          body: { content: buildRevealText(quiz, question, answer) },
+          body: { content: buildRevealText(quiz, question, answer) } satisfies RESTPatchAPIWebhookWithTokenMessageJSONBody,
           auth: false,
         });
       } catch (error) {

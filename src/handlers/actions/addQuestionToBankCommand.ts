@@ -66,14 +66,13 @@ export class AddQuestionToBankCommand implements IModalHandlerCommand {
    * @param interaction - The incoming chat command interaction.
    * @returns A promise that resolves to a modal interaction response.
    */
-  // eslint-disable-next-line @typescript-eslint/require-await -- Must be async to satisfy IDiscordCommand interface
-  public async execute(
+  public execute(
     interaction: APIChatInputApplicationCommandInteraction,
   ): Promise<APIInteractionResponse> {
     const guildId: string | undefined = interaction.guild_id;
 
     if (!guildId) {
-      return createEphemeralResponse("Must have a valid guild id.");
+      return Promise.resolve(createEphemeralResponse("Must have a valid guild id."));
     }
 
     const modal = new ModalBuilder()
@@ -110,10 +109,11 @@ export class AddQuestionToBankCommand implements IModalHandlerCommand {
         ),
       );
 
-    return {
+    // Opening a modal needs no I/O; the promise only satisfies the command interface.
+    return Promise.resolve({
       type: InteractionResponseType.Modal,
       data: modal.toJSON(),
-    };
+    });
   }
 
   /**
@@ -221,7 +221,7 @@ export class AddQuestionToBankCommand implements IModalHandlerCommand {
 
       const questionBank = await this.getOrCreateBank(guildId, bankName);
 
-      questionBank.questions = questionBank.questions.concat([newQuestion]);
+      questionBank.questions = [...questionBank.questions, newQuestion];
 
       await this.questionStorage.upsertQuestionBank(questionBank);
 

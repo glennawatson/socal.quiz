@@ -23,7 +23,7 @@ const Colour = {
   Winner: 0xfee75c,
   Question: 0x6d4aff,
   Closed: 0x4f545c,
-} as const;
+} as const satisfies Record<string, number>;
 
 const Medals = ["🥇", "🥈", "🥉"] as const;
 
@@ -117,14 +117,11 @@ export function formatLeaderboard(locale: string, scores: Scoreboard): string {
  * @returns Team role ID to average score, for teams with at least one player.
  */
 export function teamScores(quiz: QuizState, scores: Scoreboard): Scoreboard {
-  const members = new Map<string, number[]>();
-  for (const [userId, teamId] of Object.entries(quiz.teams)) {
-    const list = members.get(teamId) ?? [];
-    list.push(scores[userId] ?? 0);
-    members.set(teamId, list);
-  }
+  const members = Map.groupBy(Object.entries(quiz.teams), ([, teamId]) => teamId);
   return Object.fromEntries(
-    [...members].map(([teamId, list]) => [teamId, Math.round(list.reduce((sum, s) => sum + s, 0) / list.length)]),
+    members
+      .entries()
+      .map(([teamId, list]) => [teamId, Math.round(list.reduce((sum, [userId]) => sum + (scores[userId] ?? 0), 0) / list.length)]),
   );
 }
 

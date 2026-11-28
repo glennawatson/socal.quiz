@@ -3,6 +3,7 @@ import * as df from "durable-functions";
 import {
   type APIChannel,
   ChannelType,
+  type RESTPostAPIGuildScheduledEventJSONBody,
   GuildScheduledEventEntityType,
   GuildScheduledEventPrivacyLevel,
   Routes,
@@ -18,7 +19,9 @@ import { dueStart, EventDurationMs, startNeedingEvent } from "../handlers/quizSc
  * @param channelId - The quiz channel.
  * @returns The event's entity fields.
  */
-export async function eventLocation(channelId: string): Promise<Record<string, unknown>> {
+export async function eventLocation(
+  channelId: string,
+): Promise<Pick<RESTPostAPIGuildScheduledEventJSONBody, "entity_type" | "channel_id" | "entity_metadata">> {
   const channel = (await Config.rest.get(Routes.channel(channelId))) as APIChannel;
   if (channel.type === ChannelType.GuildVoice) {
     return { entity_type: GuildScheduledEventEntityType.Voice, channel_id: channelId };
@@ -85,7 +88,7 @@ export async function runGuildSchedules(
             scheduled_start_time: new Date(eventStart).toISOString(),
             scheduled_end_time: new Date(eventStart + EventDurationMs).toISOString(),
             ...(await eventLocation(schedule.channelId)),
-          },
+          } satisfies RESTPostAPIGuildScheduledEventJSONBody,
         });
       } catch (error) {
         // The bot needs the Create Events permission; the quiz still runs without the event.
