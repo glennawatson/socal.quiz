@@ -146,13 +146,10 @@ export class PlayerStatsStorage {
    * @returns The players with the most points, highest first.
    */
   public async leaderboard(guildId: string, period: StatsPeriod, limit = 10): Promise<PlayerStats[]> {
-    const rows: PlayerStats[] = [];
     const entities = this.client.listEntities<TableEntity<PlayerStatsColumns>>({
       queryOptions: { filter: odata`PartitionKey eq ${guildId} and period eq ${period}` },
     });
-    for await (const entity of entities) {
-      rows.push(fromEntity(entity));
-    }
+    const rows = await Array.fromAsync(entities, fromEntity);
     return rows.toSorted((a, b) => b.points - a.points || b.wins - a.wins).slice(0, limit);
   }
 }

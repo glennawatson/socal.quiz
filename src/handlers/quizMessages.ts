@@ -1,5 +1,6 @@
 import {
   type APIActionRowComponent,
+  type APIAllowedMentions,
   type APIButtonComponentWithCustomId,
   type APIComponentInContainer,
   type APIContainerComponent,
@@ -90,6 +91,7 @@ export type QuestionPhase = "open" | "paused" | "closed";
 export interface QuestionMessageBody {
   embeds: APIEmbed[];
   components: APIActionRowComponent<APIButtonComponentWithCustomId>[];
+  allowed_mentions: APIAllowedMentions;
 }
 
 /**
@@ -357,16 +359,13 @@ export function buildQuestionButtons(
 
   if (isButtonQuestion(question)) {
     const answers = displayedAnswers(quiz, question).slice(0, 6);
-    const picks = new Map<string, number>();
-    for (const answer of quiz.answers) {
-      if (answer.answerId) picks.set(answer.answerId, (picks.get(answer.answerId) ?? 0) + 1);
-    }
+    const picks = Map.groupBy(quiz.answers, (answer) => answer.answerId);
 
     groups.push(
       answers.map((answer, index) =>
         button(
           `answer_${id}_${answer.answerId}`,
-          `${letter(index)} · ${answer.answer}${closed ? ` — ${picks.get(answer.answerId) ?? 0}` : ""}`,
+          `${letter(index)} · ${answer.answer}${closed ? ` — ${picks.get(answer.answerId)?.length ?? 0}` : ""}`,
           closed && answer.answerId === question.correctAnswerId ? ButtonStyle.Success : ButtonStyle.Primary,
         ),
       ),
@@ -461,7 +460,12 @@ export function buildQuestionMessage(
     embed.image = { url: imageUrl };
   }
 
-  return { embeds: [embed], components: buildQuestionButtons(quiz, question, phase) };
+  return {
+    embeds: [embed],
+    components: buildQuestionButtons(quiz, question, phase),
+    // The post is edited every few seconds; without this, Discord re-parses any @mention in the question on each edit.
+    allowed_mentions: { parse: [] },
+  };
 }
 
 /**

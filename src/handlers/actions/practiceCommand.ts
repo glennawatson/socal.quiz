@@ -20,7 +20,7 @@ import {
 } from "../../util/interactionHelpers.ts";
 import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.ts";
 import { type Question, QuestionType } from "../../question.interfaces.ts";
-import { letter } from "../quizMessages.ts";
+import { letter, limitText, MaxEmbedDescription } from "../quizMessages.ts";
 
 /** How many questions one practice run asks. */
 export const PracticeLength = 5;
@@ -64,12 +64,12 @@ export function buildPracticeCard(
   const answers = question.answers.slice(0, 5);
   const embed: APIEmbed = {
     title: `🎯 Practice question ${asked + 1} of ${PracticeLength}`,
-    description: [
-      ...(feedback ? [feedback, ""] : []),
-      `**${question.question}**`,
-      "",
-      ...answers.map((a, i) => `**${letter(i)}** · ${a.answer}`),
-    ].join("\n"),
+    description: limitText(
+      [...(feedback ? [feedback, ""] : []), `**${question.question}**`, "", ...answers.map((a, i) => `**${letter(i)}** · ${a.answer}`)].join(
+        "\n",
+      ),
+      MaxEmbedDescription,
+    ),
     color: 0x6d4aff,
     footer: { text: `${FooterPrefix}${bankName} · ${score}/${asked} right` },
   };
@@ -214,7 +214,7 @@ export class PracticeCommand implements IComponentHandlerCommand {
             embeds: [
               {
                 title: "🎯 Practice complete",
-                description: `${feedback}\n\nYou got **${score} of ${asked}** right.${score === asked ? " Perfect! 🎉" : ""}\nPractice again with /practice.`,
+                description: `${limitText(feedback, MaxEmbedDescription - 120)}\n\nYou got **${score} of ${asked}** right.${score === asked ? " Perfect! 🎉" : ""}\nPractice again with /practice.`,
                 color: 0x57f287,
               },
             ],

@@ -14,6 +14,8 @@ import {
   buildRoundStartMessage,
   buildSummaryMessage,
   buildTieBreakMessage,
+  limitText,
+  MaxEmbedDescription,
   type QuestionPhase,
 } from "./quizMessages.ts";
 
@@ -257,7 +259,7 @@ export async function postInterQuestionMessage(
   channelId: string,
   message: InterQuestionMessage,
 ): Promise<void> {
-  const embed = new EmbedBuilder().setTitle("Did you know?").setDescription(message.content);
+  const embed = new EmbedBuilder().setTitle("Did you know?").setDescription(limitText(message.content, MaxEmbedDescription));
 
   if (message.imageUrl) {
     embed.setImage(message.imageUrl);

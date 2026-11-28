@@ -256,11 +256,11 @@ export function toRequestQuestion(question: DraftQuestion): QuestionRequestBody 
  * @returns The tags with how many questions use each.
  */
 export function bankTags(questions: readonly Pick<QuestionView, "tags">[]): { tag: string; count: number }[] {
-  const counts = new Map<string, number>();
-  for (const tag of questions.flatMap((q) => q.tags ?? [])) {
-    counts.set(tag, (counts.get(tag) ?? 0) + 1);
-  }
-  return [...counts].map(([tag, count]) => ({ tag, count })).toSorted((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  return Map.groupBy(questions.flatMap((q) => q.tags ?? []), (tag) => tag)
+    .entries()
+    .map(([tag, uses]) => ({ tag, count: uses.length }))
+    .toArray()
+    .toSorted((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
 }
 
 /** The result of reading pasted questions. */

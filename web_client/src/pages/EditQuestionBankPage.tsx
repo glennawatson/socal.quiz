@@ -102,11 +102,10 @@ export function EditQuestionBankPage() {
   const selectedIndex = questions.findIndex((q) => q.questionId === selectedId);
   const selected = questions[selectedIndex] ?? questions[0];
   const selectedNumber = selected ? questions.indexOf(selected) + 1 : 0;
-  const roundIndexById = useMemo(() => {
-    const map = new Map<string, number>();
-    rounds.forEach((round, index) => round.questionIds.forEach((id) => map.set(id, index)));
-    return map;
-  }, [rounds]);
+  const roundIndexById = useMemo(
+    () => new Map(rounds.flatMap((round, index) => round.questionIds.map((id) => [id, index] as const))),
+    [rounds],
+  );
   const problemCount = questions.filter((q) => questionIssues(q).length > 0).length;
   const knownTags = useMemo(() => bankTags(questions).map((t) => t.tag), [questions]);
   const fileStem = (name.trim() || "questions").replace(/[^\w-]+/g, "-").toLowerCase();

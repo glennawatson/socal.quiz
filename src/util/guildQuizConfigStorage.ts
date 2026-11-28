@@ -143,14 +143,10 @@ export class GuildQuizConfigStorage {
    * @returns The guild-scope configs.
    */
   public async listGuildConfigs(): Promise<GuildQuizConfig[]> {
-    const configs: GuildQuizConfig[] = [];
     const entities = this.configClient.listEntities<TableEntity<GuildQuizConfigColumns>>({
       queryOptions: { filter: odata`RowKey eq ${DefaultConfigScope}` },
     });
-    for await (const entity of entities) {
-      configs.push(fromTableEntity(entity));
-    }
-    return configs;
+    return await Array.fromAsync(entities, fromTableEntity);
   }
 }
 

@@ -120,7 +120,7 @@ export function buildRounds(options: BuildRoundsOptions): BuildRoundsResult {
   if (selectedQuestionNumbers) {
     const selected = selectedQuestionNumbers
       .map((n) => options.questions[n - 1])
-      .filter((q): q is Question => q !== undefined);
+      .filter((q) => q !== undefined);
     rounds = [{ name: bankName, questions: selected }];
   } else if (randomCount !== undefined) {
     rounds = [{ name: bankName, questions: shuffle(questions, random).slice(0, Math.max(1, randomCount)) }];
@@ -133,7 +133,7 @@ export function buildRounds(options: BuildRoundsOptions): BuildRoundsResult {
             name: config.name,
             questionTimeMs: config.questionTimeMs,
             pointsMultiplier: config.pointsMultiplier,
-            questions: config.questionIds.map((id) => byId.get(id)).filter((q): q is Question => q !== undefined),
+            questions: config.questionIds.map((id) => byId.get(id)).filter((q) => q !== undefined),
           }));
 
     if (onlyRound !== undefined) {

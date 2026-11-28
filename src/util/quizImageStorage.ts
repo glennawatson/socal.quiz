@@ -97,24 +97,24 @@ export class QuizImageStorage implements IQuizImageStorage {
     }
 
     const imageStream = response.body;
-    const chunks: Uint8Array[] = [];
-    let totalBytes = 0;
-
     if (!imageStream) {
       throw new Error(`Unable to download the file from the URL ${imageUrl}`);
     }
 
+    // Read in chunks so a body without Content-Length is still stopped once it passes Discord's limit.
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
     const reader = imageStream.getReader();
-    let result = await reader.read();
-
-    while (!result.done) {
-      const chunk = result.value;
+    for (let result = await reader.read(); !result.done; result = await reader.read()) {
+      const chunk: unknown = result.value;
+      if (!(chunk instanceof Uint8Array)) {
+        throw new Error(`Unexpected data while downloading ${imageUrl}`);
+      }
       totalBytes += chunk.length;
       if (totalBytes > MAX_FILE_SIZE_BYTES) {
         throw new Error("Image size exceeds Discord's 8MB limit.");
       }
       chunks.push(chunk);
-      result = await reader.read();
     }
 
     const buffer = Buffer.concat(chunks);

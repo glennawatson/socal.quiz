@@ -14,17 +14,29 @@ export function createLabeledTextInput(
   customId: string,
   label: string,
   style: TextInputStyle,
-  options: { description?: string | undefined; value?: string | undefined; required?: boolean | undefined } = {},
+  options: {
+    description?: string | undefined;
+    value?: string | undefined;
+    required?: boolean | undefined;
+    maxLength?: number | undefined;
+  } = {},
 ): LabelBuilder {
-  const { description, value, required = true } = options;
+  const { description, value, required = true, maxLength } = options;
   const input = new TextInputBuilder({ type: ComponentType.TextInput, custom_id: customId, style, required });
+  if (maxLength !== undefined) {
+    input.setMaxLength(Math.min(maxLength, ModalLimits.Value));
+  }
   if (value) {
-    input.setValue(value);
+    // Discord rejects a longer pre-filled value, which would stop the modal opening at all.
+    input.setValue(value.slice(0, maxLength ?? ModalLimits.Value));
   }
 
-  const labelBuilder = new LabelBuilder().setLabel(label).setTextInputComponent(input);
-  return description ? labelBuilder.setDescription(description) : labelBuilder;
+  const labelBuilder = new LabelBuilder().setLabel(label.slice(0, ModalLimits.Label)).setTextInputComponent(input);
+  return description ? labelBuilder.setDescription(description.slice(0, ModalLimits.Description)) : labelBuilder;
 }
+
+/** Discord's modal limits: a Label's text and description, and a text input's value. */
+export const ModalLimits = { Label: 45, Description: 100, Value: 4000 } as const satisfies Record<string, number>;
 
 /**
  * Creates an optional single-image upload field for a modal, so a quizmaster can attach a picture from Discord.

@@ -4,6 +4,8 @@
     "module": "NodeNext",
     // Node.js 24 runs all of ES2025. ESNext would also type-check APIs it lacks, such as Temporal and Map.getOrInsertComputed.
     "target": "ES2025",
+    // Array.fromAsync is ES2026 in TypeScript's libs but has been in Node.js since 22.
+    "lib": ["ES2025", "ESNext.Array"],
     "moduleResolution": "NodeNext",
     "moduleDetection": "force",
     // TypeScript 6 and later load no @types packages unless listed.

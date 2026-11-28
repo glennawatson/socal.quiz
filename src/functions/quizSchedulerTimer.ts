@@ -11,6 +11,10 @@ import {
 import { Config } from "../util/config.ts";
 import type { GuildQuizConfig, QuizSchedule } from "../quizConfig.interfaces.ts";
 import { dueStart, EventDurationMs, startNeedingEvent } from "../handlers/quizSchedules.ts";
+import { limitText } from "../handlers/quizMessages.ts";
+
+/** Discord allows 1 to 100 characters for an event's name and location. */
+const EventTextMax = 100;
 
 /**
  * Works out where a Discord event happens. A voice or stage channel hosts the event itself, so members join the
@@ -31,7 +35,7 @@ export async function eventLocation(
   }
   return {
     entity_type: GuildScheduledEventEntityType.External,
-    entity_metadata: { location: channel.name ? `#${channel.name}` : "In the quiz channel" },
+    entity_metadata: { location: limitText(channel.name ? `#${channel.name}` : "In the quiz channel", EventTextMax) },
   };
 }
 
@@ -82,7 +86,7 @@ export async function runGuildSchedules(
         const daily = schedule.questionCount === 1;
         await Config.rest.post(Routes.guildScheduledEvents(config.guildId), {
           body: {
-            name: daily ? `Question of the day: ${schedule.bankName}` : `Quiz: ${schedule.bankName}`,
+            name: limitText(daily ? `Question of the day: ${schedule.bankName}` : `Quiz: ${schedule.bankName}`, EventTextMax),
             description: "Answer with the buttons in the channel's chat. Top three get the glory!",
             privacy_level: GuildScheduledEventPrivacyLevel.GuildOnly,
             scheduled_start_time: new Date(eventStart).toISOString(),

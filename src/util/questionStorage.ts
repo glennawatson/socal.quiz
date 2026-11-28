@@ -2,7 +2,6 @@ import {
   odata,
   TableClient,
   type TableEntity,
-  type TableQueryOptions,
   TableTransaction
 } from "@azure/data-tables";
 import { randomUUID } from "node:crypto";
@@ -112,22 +111,14 @@ export class QuestionStorage implements IQuestionStorage {
    * @returns An array of question bank names.
    */
   async getQuestionBankNames(guildId: string): Promise<string[]> {
-    const queryOptions: TableQueryOptions = {
-      filter: odata`PartitionKey eq '${guildId}'`,
-    };
-
-    const entitiesIter = this.quizQuestionsClient.listEntities<TableEntity<QuestionBankColumns>>({
-      queryOptions: { ...queryOptions, select: ["RowKey"] },
-    });
-
-    const bankNamesSet = new Set<string>();
-    for await (const entity of entitiesIter) {
-      if (entity.rowKey) {
-        bankNamesSet.add(entity.rowKey);
-      }
-    }
-
-    return Array.from(bankNamesSet);
+    // The odata tag quotes and escapes the value itself.
+    const entities = await Array.fromAsync(
+      this.quizQuestionsClient.listEntities<TableEntity<QuestionBankColumns>>({
+        queryOptions: { filter: odata`PartitionKey eq ${guildId}`, select: ["RowKey"] },
+      }),
+    );
+    // A selected-column query can return rows without a key at runtime, whatever the SDK's types say.
+    return [...new Set(entities.flatMap((entity) => (entity.rowKey ? [entity.rowKey] : [])))];
   }
 
   /**

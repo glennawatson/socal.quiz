@@ -26,25 +26,26 @@ export async function memberNames(
   userIds: Iterable<string>,
   now: number = Date.now(),
 ): Promise<Record<string, string>> {
-  const unique = [...new Set(userIds)].slice(0, MaxNameLookups);
+  const unique = new Set(userIds).values().take(MaxNameLookups).toArray();
   const entries = await Promise.all(
-    unique.map(async (userId): Promise<[string, string | undefined]> => {
+    unique.map(async (userId): Promise<[string, string] | undefined> => {
       const key = `${guildId}:${userId}`;
       const cached = cache.get(key);
-      if (cached && cached.expires > now) return [userId, cached.name];
+      let name = cached && cached.expires > now ? cached.name : undefined;
 
-      let name: string | undefined;
-      try {
-        const member = (await rest.get(Routes.guildMember(guildId, userId))) as APIGuildMember;
-        name = member.nick ?? member.user.global_name ?? member.user.username;
-      } catch {
-        name = undefined;
+      if (!cached || cached.expires <= now) {
+        try {
+          const member = (await rest.get(Routes.guildMember(guildId, userId))) as APIGuildMember;
+          name = member.nick ?? member.user.global_name ?? member.user.username;
+        } catch {
+          name = undefined;
+        }
+        cache.set(key, { name, expires: now + NameCacheMs });
       }
-      cache.set(key, { name, expires: now + NameCacheMs });
-      return [userId, name];
+      return name === undefined ? undefined : [userId, name];
     }),
   );
-  return Object.fromEntries(entries.filter((entry): entry is [string, string] => entry[1] !== undefined));
+  return Object.fromEntries(entries.filter((entry) => entry !== undefined));
 }
 
 /** Forgets every cached name; for tests. */

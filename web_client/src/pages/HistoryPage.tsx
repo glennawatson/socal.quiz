@@ -34,16 +34,13 @@ function nameOf(names: Record<string, string>, userId: string): string {
  * @returns Up to eight questions, hardest first.
  */
 export function hardestQuestions(games: readonly GameRecord[]): (QuestionStatView & { rate: number })[] {
-  const totals = new Map<string, QuestionStatView>();
-  for (const stat of games.flatMap((g) => g.questionStats)) {
-    const total = totals.get(stat.questionId) ?? { ...stat, answered: 0, correct: 0 };
-    total.answered += stat.answered;
-    total.correct += stat.correct;
-    totals.set(stat.questionId, total);
-  }
-  return [...totals.values()]
+  return Map.groupBy(games.flatMap((g) => g.questionStats), (stat) => stat.questionId)
+    .values()
+    // Each group has at least one stat, so reduce needs no seed and keeps the question's text from the first.
+    .map((stats) => stats.reduce((total, s) => ({ ...total, answered: total.answered + s.answered, correct: total.correct + s.correct })))
     .filter((s) => s.answered >= 3)
     .map((s) => ({ ...s, rate: s.correct / s.answered }))
+    .toArray()
     .toSorted((a, b) => a.rate - b.rate)
     .slice(0, 8);
 }

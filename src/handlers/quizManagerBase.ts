@@ -394,7 +394,9 @@ export abstract class QuizManagerBase {
       .setTitle(`${wager ? "🔥 " : ""}${t(locale, "modalTitle")}`)
       .addLabelComponents(
         createLabeledTextInput("answer", t(locale, label), TextInputStyle.Short, {
-          description: (status.question ?? "").slice(0, 100),
+          description: status.question,
+          // An answer is a word, a number or a few letters; this keeps it readable in the reveal.
+          maxLength: 200,
         }),
       );
     return { type: InteractionResponseType.Modal, data: modal.toJSON() };
