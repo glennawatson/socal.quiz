@@ -19,6 +19,7 @@ import { verify } from "discord-verify";
 import { QuizImageStorage } from "../../src/util/quizImageStorage.js";
 import { QuizManagerFactoryManager } from "../../src/handlers/quizManagerFactoryManager.js";
 import { MockQuizManager } from "./mocks/mockQuizManager.js";
+import { getClient } from "durable-functions";
 
 // Mock implementations
 // Mocking durable-functions
@@ -202,9 +203,34 @@ describe("interactions function", () => {
     const response = await interactions(request, context);
 
     expect(response.status).toBe(200);
+    expect(response.headers).toEqual({ "Content-Type": "application/json" });
     expect(response.body).toBe(
       JSON.stringify({ type: InteractionResponseType.Pong }),
     );
+  });
+
+  it("should defer /start_quiz and finish it in a durable orchestration", async () => {
+    verifyMock.mockReturnValue(Promise.resolve(true));
+    const interaction = {
+      type: InteractionType.ApplicationCommand,
+      application_id: "app",
+      token: "token",
+      guild_id: "guild",
+      data: { name: "start_quiz", type: ApplicationCommandType.ChatInput },
+    };
+
+    const response = await interactions(
+      createMockHttpRequest(interaction, { "x-signature-ed25519": "s", "x-signature-timestamp": "t" }),
+      createMockInvocationContext(),
+    );
+
+    const durableClient = vi.mocked(getClient).mock.results.at(-1)!.value;
+    expect(durableClient.startNew).toHaveBeenCalledWith("DeferredInteractionOrchestrator", { input: interaction });
+    expect(JSON.parse(response.body as string)).toEqual({
+      type: InteractionResponseType.DeferredChannelMessageWithSource,
+      data: { flags: 64 },
+    });
+    expect(handleInteractionMock).not.toHaveBeenCalled();
   });
 
   it("should delegate to DiscordBotService for other interactions", async () => {
