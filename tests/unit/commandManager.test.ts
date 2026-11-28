@@ -616,6 +616,33 @@ describe("CommandManager", () => {
       );
     });
 
+    it.each([
+      "start_quiz",
+      "stop_quiz",
+      "next_question",
+      "skip_round",
+      "extend_time",
+      "pause_quiz",
+      "resume_quiz",
+      "add_question_to_bank",
+      "edit_question",
+      "delete_question_from_bank",
+      "delete_question_bank",
+    ])("lets only quizmasters use /%s: the configured role is allowed, other members are refused", async (name) => {
+      quizMasterRoleId = "qm-role";
+      const command = registerStub(name);
+
+      expect(await commandManager.handleInteraction(memberInteraction(name, { roles: ["other"], permissions: "0" }))).toEqual(
+        createEphemeralResponse(quizMasterDenied),
+      );
+      expect(command.execute).not.toHaveBeenCalled();
+
+      expect(await commandManager.handleInteraction(memberInteraction(name, { roles: ["qm-role"], permissions: "0" }))).toEqual(
+        createEphemeralResponse("ran"),
+      );
+      expect(command.execute).toHaveBeenCalledTimes(1);
+    });
+
     it("lets only quizmasters extend, pause and resume", async () => {
       for (const name of ["extend_time", "pause_quiz", "resume_quiz"]) {
         registerStub(name);

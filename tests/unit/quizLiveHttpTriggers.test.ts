@@ -60,9 +60,19 @@ const parse = (body: unknown) => JSON.parse(String(body));
 describe("quizLiveHttpTriggers", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("passes on an auth failure", async () => {
-    vi.mocked(authHelper.validateAuthAndQuizMasterAccess).mockResolvedValueOnce({ status: 401 });
-    expect((await getLiveQuizHandler(request({ channelId: "c" }), context)).status).toBe(401);
+  it.each([
+    ["getLiveQuiz", getLiveQuizHandler],
+    ["controlLiveQuiz", controlLiveQuizHandler],
+    ["startLiveQuiz", startLiveQuizHandler],
+    ["getGuildChannels", getGuildChannelsHandler],
+    ["getGameHistory", getGameHistoryHandler],
+    ["getLeaderboard", getLeaderboardHandler],
+  ] as const)("refuses %s to anyone who is not a signed-in quizmaster", async (_name, handler) => {
+    vi.mocked(authHelper.validateAuthAndQuizMasterAccess).mockResolvedValueOnce({ status: 403 });
+    const response = await handler(request({ channelId: "c" }, { channelId: "c", action: "stop", bankName: "B" }), context);
+    expect(response.status).toBe(403);
+    expect(manager.stopQuiz).not.toHaveBeenCalled();
+    expect(manager.startQuiz).not.toHaveBeenCalled();
   });
 
   it("returns the live quiz with leader names and without the 50:50 picks, or null when none is running", async () => {
