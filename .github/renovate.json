@@ -1,0 +1,83 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:best-practices",
+    ":separateMajorReleases",
+    ":combinePatchMinorReleases",
+    "security:openssf-scorecard"
+  ],
+  "mode": "full",
+  "timezone": "Australia/Melbourne",
+  "prConcurrentLimit": 10,
+  "prHourlyLimit": 10,
+  "labels": ["dependencies"],
+  "recreateWhen": "auto",
+  "semanticCommits": "enabled",
+  "semanticCommitType": "build",
+  "semanticCommitScope": "deps",
+  "commitMessageAction": "bump",
+  "automerge": true,
+  "automergeType": "pr",
+  "platformAutomerge": false,
+  "osvVulnerabilityAlerts": true,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": true,
+    "schedule": ["before 6am on monday"]
+  },
+  "packageRules": [
+    {
+      "description": "Small single-maintainer packages wait for a manual merge; everything else comes from official or widely used publishers and merges once CI passes.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["discord-verify", "set-interval-async", "tw-animate-css", "@uiw/react-md-editor"],
+      "automerge": false
+    },
+    {
+      "description": "The Azure Functions app runs Node 22 (main.bicep), so the backend's Node types stay on 22.x.",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["package.json"],
+      "matchPackageNames": ["@types/node"],
+      "allowedVersions": "22.x"
+    },
+    {
+      "description": "The runtime is set in main.bicep, .nvmrc and the workflows; move them together by hand.",
+      "matchDepTypes": ["engines"],
+      "matchPackageNames": ["node"],
+      "enabled": false
+    },
+    {
+      "description": "Vitest and its coverage provider must stay on the same version.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vitest", "/^@vitest\\//"],
+      "groupName": "vitest"
+    },
+    {
+      "description": "oxlint's type-aware mode needs matching oxlint and tsgolint releases.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["oxlint", "oxlint-tsgolint"],
+      "groupName": "oxlint"
+    },
+    {
+      "description": "Discord libraries move together.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["/^@discordjs\\//", "discord-api-types"],
+      "groupName": "discord"
+    },
+    {
+      "description": "React and its types move together.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["react", "react-dom", "@types/react", "@types/react-dom"],
+      "groupName": "react"
+    },
+    {
+      "description": "Tailwind and its Vite plugin move together.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["tailwindcss", "@tailwindcss/vite"],
+      "groupName": "tailwind"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    }
+  ]
+}

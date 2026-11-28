@@ -20,13 +20,13 @@ The system has two parts:
 
 ## Tech Stack & Targets
 
-- **TypeScript 5.9** — use latest features: `verbatimModuleSyntax`, `erasableSyntaxOnly`, `isolatedModules`, `exactOptionalPropertyTypes`, iterator helpers, Set methods, inferred type predicates
+- **TypeScript 7** (native Go compiler) — use latest features: `verbatimModuleSyntax`, `erasableSyntaxOnly`, `isolatedModules`, `exactOptionalPropertyTypes`, iterator helpers, Set methods, inferred type predicates
 - **Node.js 22** — target runtime for Azure Functions and CI (`.nvmrc` pins this)
 - **nvm** — used for Node.js version management; run `nvm use` before any npm commands
 - **ESM only** — `"type": "module"` in package.json, `NodeNext` module resolution
 - **No enums, no parameter properties** — `erasableSyntaxOnly` enforced for Node.js native type-stripping compatibility
-- **Vitest 4** — test runner, runs `.ts` files directly (no build step needed for tests)
-- **ESLint 10 + Prettier** — linting and formatting
+- **Vitest 5** — test runner, runs `.ts` files directly (no build step needed for tests)
+- **oxlint + Prettier** — linting (`npm run lint`, type-aware through tsgolint, configured in `.oxlintrc.json`) and formatting. ESLint is gone because typescript-eslint cannot run on TypeScript 7.
 - **sharp** — image processing (replaced deprecated `gm`)
 - **React 19 + Vite** — web client SPA framework
 - **shadcn/ui + Tailwind CSS 4** — web client UI components and styling
@@ -91,7 +91,7 @@ npm run dev          # Start Vite dev server with API proxy to localhost:7071
 - Add meaningful inline comments where logic is non-obvious — explain *why*, not *what*
 - Add explicit type annotations throughout: function parameters, return types, variable declarations where the type isn't immediately obvious from the initializer
 - Interface and type properties should have brief inline JSDoc comments when the name alone isn't self-explanatory
-- ESLint enforces `explicit-function-return-type` and `explicit-module-boundary-types` as warnings
+- oxlint enforces `explicit-function-return-type` and `explicit-module-boundary-types` as errors
 
 ## Goals
 
