@@ -150,7 +150,7 @@ export function QuestionsIllustration({ className }: IllustrationProps) {
       <path d="M120 38 a28 28 0 0 1 16 51 v9 h-32 v-9 a28 28 0 0 1 16 -51 z" className="fill-spark" />
       <rect x="106" y="100" width="28" height="7" rx="3.5" className="fill-muted-foreground" opacity="0.6" />
       <rect x="110" y="109" width="20" height="6" rx="3" className="fill-muted-foreground" opacity="0.45" />
-      {[[-40, 0], [40, 0], [-30, -26], [30, -26]].map(([dx, dy], index) => (
+      {([[-40, 0], [40, 0], [-30, -26], [30, -26]] as const).map(([dx, dy], index) => (
         <line
           key={index}
           x1={120 + dx * 0.8}
