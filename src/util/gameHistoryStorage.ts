@@ -1,4 +1,5 @@
 import { odata, TableClient, type TableEntity } from "@azure/data-tables";
+import { Temporal } from "temporal-polyfill";
 import { fromJsonProperties, toJsonProperties } from "./tableJson.ts";
 import type { GameRecord, QuestionStatView } from "../../shared/history.interfaces.ts";
 
@@ -43,7 +44,7 @@ export class GameHistoryStorage {
    */
   public async add(record: GameRecord): Promise<void> {
     // Row keys sort ascending, so an inverted timestamp lists the newest game first.
-    const endedMs = Date.parse(record.endedAt);
+    const endedMs = Temporal.Instant.from(record.endedAt).epochMilliseconds;
     const rowKey = `${String(9_999_999_999_999 - endedMs).padStart(13, "0")}-${record.gameId}`;
     await this.client.upsertEntity(
       {

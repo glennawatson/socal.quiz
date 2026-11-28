@@ -1,5 +1,6 @@
 import { REST } from "@discordjs/rest";
 import { ModalBuilder } from "@discordjs/builders";
+import { Temporal } from "temporal-polyfill";
 import type { IQuestionStorage } from "../util/IQuestionStorage.interfaces.ts";
 import { createQuizState, type QuizRound, type QuizState } from "./quizState.interfaces.ts";
 import {
@@ -270,7 +271,7 @@ export abstract class QuizManagerBase {
       guildId,
       channelId,
       bankName: settings.bankName ?? "",
-      startedAt: new Date().toISOString(),
+      startedAt: Temporal.Now.instant().toString(),
       locale: settings.locale ?? "en",
       rounds,
       spareQuestions: settings.spareQuestions ?? [],

@@ -73,7 +73,7 @@ npm run dev          # Start Vite dev server with API proxy to localhost:7071
 - Import local files by their `.ts` name (`./quizRounds.ts`); `rewriteRelativeImportExtensions` turns them into `.js` on build. Tests use relative paths too, not an alias
 - Use `import type` for type-only imports (enforced by `verbatimModuleSyntax`)
 - Use `satisfies` with discord-api-types request types (such as `RESTPostAPIGuildScheduledEventJSONBody`) so Discord request bodies are checked against the API
-- Use ES2025 built-ins where they fit: `Map.groupBy`/`Object.groupBy`, `Set` methods, iterator helpers, `Promise.try`, `RegExp.escape`, `toSorted`/`findLast`. Do not use ESNext-only APIs such as `Temporal` or `Map.getOrInsertComputed`: Node.js 24 does not have them, and the `ES2025` target keeps them out
+- Use ES2025 built-ins where they fit: `Map.groupBy`/`Object.groupBy`, `Set` methods, iterator helpers, `Promise.try`, `RegExp.escape`, `toSorted`/`findLast`. For dates and times use `Temporal`, imported from `temporal-polyfill` (`import { Temporal } from "temporal-polyfill"`); Node.js 24 has no built-in `Temporal`, and on Node.js 26 the import can be dropped. Only the Azure SDK and Durable Functions APIs that require `Date` get one, converted at the call. Do not use other ESNext-only APIs such as `Map.getOrInsertComputed`; the `ES2025` target keeps them out
 - Never patch built-in prototypes
 - Use `as const` objects + type unions instead of enums
 - Use explicit field declarations instead of constructor parameter properties

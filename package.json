@@ -27,7 +27,8 @@
     "discord-verify": "^1.2.0",
     "durable-functions": "^3.6.0",
     "file-type": "^22.3.0",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "temporal-polyfill": "^1.0.8"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

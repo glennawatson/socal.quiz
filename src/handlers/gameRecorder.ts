@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { Temporal } from "temporal-polyfill";
 import { ComponentType, MessageFlags, Routes } from "discord-api-types/v10";
 import { Config } from "../util/config.ts";
 import { AllTime, type PlayerStats, periodsFor } from "../util/playerStatsStorage.ts";
@@ -46,7 +47,7 @@ export async function recordGame(quiz: QuizState): Promise<void> {
   const ranked = rankScores(quiz.totalScores);
   const rankOf = new Map(ranked.map((entry) => [entry.userId, entry.rank]));
   const players = [...new Set([...quiz.players, ...Object.keys(quiz.totalScores)])];
-  const { month, week } = periodsFor(new Date(quiz.startedAt));
+  const { month, week } = periodsFor(Temporal.Instant.from(quiz.startedAt));
   const earned: { userId: string; achievement: Achievement }[] = [];
 
   for (const userId of players) {
@@ -76,7 +77,7 @@ export async function recordGame(quiz: QuizState): Promise<void> {
     bankName: quiz.bankName,
     channelId: quiz.channelId,
     startedAt: quiz.startedAt,
-    endedAt: new Date().toISOString(),
+    endedAt: Temporal.Now.instant().toString(),
     playerCount: players.length,
     winners,
     scores: quiz.totalScores,

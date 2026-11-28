@@ -4,6 +4,7 @@ import {
   generateBlobSASQueryParameters,
   StorageSharedKeyCredential,
 } from "@azure/storage-blob";
+import { Temporal } from "temporal-polyfill";
 import { throwError } from "./errorHelpers.ts";
 import { ImageType } from "./IQuestionStorage.interfaces.ts";
 import { fileTypeFromBuffer } from "file-type";
@@ -161,14 +162,15 @@ export class QuizImageStorage implements IQuizImageStorage {
       `${partitionKey}.jpg`,
     );
 
-    const now = Date.now();
+    // The storage SDK takes Date objects, so the times are worked out with Temporal and converted at the call.
+    const now = Temporal.Now.instant();
     const sasOptions = {
       containerName: containerName,
       blobName: `${partitionKey}.jpg`,
       permissions: BlobSASPermissions.parse("r"),
-      startsOn: new Date(now),
+      startsOn: new Date(now.epochMilliseconds),
       // Discord shows the picture during the game, so a day is ample.
-      expiresOn: new Date(now + 24 * 60 * 60_000),
+      expiresOn: new Date(now.add({ hours: 24 }).epochMilliseconds),
     };
 
     const sharedKeyCredential = new StorageSharedKeyCredential(

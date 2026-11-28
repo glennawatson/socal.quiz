@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Temporal } from "temporal-polyfill";
 import { Routes } from "discord-api-types/v10";
 
 const startQuiz = vi.fn();
@@ -25,7 +26,7 @@ import type { GuildQuizConfig } from "../../src/quizConfig.interfaces.ts";
 
 const context = { log: vi.fn(), warn: vi.fn(), error: vi.fn() } as never;
 // A Monday.
-const now = Date.parse("2026-11-30T19:32:00Z");
+const now = Temporal.Instant.from("2026-11-30T19:32:00Z");
 
 const config = (schedule: Partial<NonNullable<GuildQuizConfig["schedules"]>[number]> = {}): GuildQuizConfig => ({
   guildId: "g",
@@ -48,7 +49,7 @@ describe("quiz scheduler", () => {
       shuffle: true,
       locale: "fr",
     });
-    expect(schedules![0]!.lastRunUtc).toBe("2026-11-30T19:32:00.000Z");
+    expect(schedules![0]!.lastRunUtc).toBe("2026-11-30T19:32:00Z");
   });
 
   it("returns nothing when no schedule is due", async () => {
@@ -69,10 +70,10 @@ describe("quiz scheduler", () => {
       name: "Question of the day: Daily",
       entity_type: 3,
       entity_metadata: { location: "#trivia" },
-      scheduled_start_time: "2026-12-07T19:30:00.000Z",
-      scheduled_end_time: "2026-12-07T20:00:00.000Z",
+      scheduled_start_time: "2026-12-07T19:30:00Z",
+      scheduled_end_time: "2026-12-07T20:00:00Z",
     });
-    expect(schedules![0]!.eventCreatedForUtc).toBe("2026-12-07T19:30:00.000Z");
+    expect(schedules![0]!.eventCreatedForUtc).toBe("2026-12-07T19:30:00Z");
   });
 
   it("holds the event in a voice or stage channel, where players answer in its chat", async () => {
@@ -94,11 +95,11 @@ describe("quiz scheduler", () => {
   it("saves the schedules on the latest config", async () => {
     vi.mocked(Config.guildQuizConfigStorage.listGuildConfigs).mockResolvedValue([config(), { guildId: "quiet", scope: "default" }]);
     vi.mocked(Config.guildQuizConfigStorage.getConfig).mockResolvedValue({ ...config(), lastWinnerUserIds: ["w"] });
-    vi.useFakeTimers({ now });
+    const clock = vi.spyOn(Temporal.Now, "instant").mockReturnValue(now);
 
     await quizSchedulerTimer({} as never, context);
 
-    vi.useRealTimers();
+    clock.mockRestore();
     expect(Config.guildQuizConfigStorage.upsertConfig).toHaveBeenCalledTimes(1);
     expect(Config.guildQuizConfigStorage.upsertConfig).toHaveBeenCalledWith(
       expect.objectContaining({ lastWinnerUserIds: ["w"], schedules: [expect.objectContaining({ lastRunUtc: expect.any(String) })] }),

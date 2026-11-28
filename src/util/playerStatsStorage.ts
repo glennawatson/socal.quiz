@@ -1,4 +1,5 @@
 import { odata, RestError, TableClient, type TableEntity } from "@azure/data-tables";
+import { Temporal } from "temporal-polyfill";
 import { fromJsonProperties, toJsonProperties } from "./tableJson.ts";
 
 /** A leaderboard period: all time, a calendar month ("m:2026-11") or an ISO week ("w:2026-W48"). */
@@ -52,14 +53,11 @@ export function emptyStats(userId: string, period: StatsPeriod): PlayerStats {
  * @param at - The moment.
  * @returns The month key ("m:YYYY-MM") and ISO week key ("w:YYYY-Www"), both in UTC.
  */
-export function periodsFor(at: Date): { month: StatsPeriod; week: StatsPeriod } {
-  const pad = (value: number): string => String(value).padStart(2, "0");
-  const month = `m:${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}`;
+export function periodsFor(at: Temporal.Instant): { month: StatsPeriod; week: StatsPeriod } {
+  const day = at.toZonedDateTimeISO("UTC").toPlainDate();
+  const pad = (value: number | undefined): string => String(value ?? 0).padStart(2, "0");
   // An ISO week belongs to the year of its Thursday, so early January can fall in the previous year's last week.
-  const thursday = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()));
-  thursday.setUTCDate(thursday.getUTCDate() + 3 - ((thursday.getUTCDay() + 6) % 7));
-  const week = Math.ceil(((thursday.getTime() - Date.UTC(thursday.getUTCFullYear(), 0, 1)) / 86_400_000 + 1) / 7);
-  return { month, week: `w:${thursday.getUTCFullYear()}-W${pad(week)}` };
+  return { month: `m:${day.year}-${pad(day.month)}`, week: `w:${day.yearOfWeek}-W${pad(day.weekOfYear)}` };
 }
 
 interface PlayerStatsColumns {

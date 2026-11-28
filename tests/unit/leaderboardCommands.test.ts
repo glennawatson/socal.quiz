@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { Temporal } from "temporal-polyfill";
 import { ApplicationCommandOptionType, MessageFlags } from "discord-api-types/v10";
 import {
   formatLeaderboardRows,
@@ -9,7 +10,7 @@ import {
 } from "../../src/handlers/actions/leaderboardCommands.ts";
 import { emptyStats, type PlayerStatsStorage } from "../../src/util/playerStatsStorage.ts";
 
-const now = new Date("2026-11-28T12:00:00Z");
+const now = Temporal.Instant.from("2026-11-28T12:00:00Z");
 
 describe("leaderboards", () => {
   it("maps a period choice to its stats key", () => {

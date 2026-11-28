@@ -1,3 +1,4 @@
+import { Temporal } from "temporal-polyfill";
 import type { IDiscordCommand } from "./discordCommand.interfaces.ts";
 import { SlashCommandBuilder, type SlashCommandOptionsOnlyBuilder } from "@discordjs/builders";
 import {
@@ -29,7 +30,7 @@ export type LeaderboardPeriod = (typeof LeaderboardPeriod)[keyof typeof Leaderbo
  * @param now - The current time.
  * @returns The stats period key.
  */
-export function periodKey(period: string | undefined, now: Date = new Date()): string {
+export function periodKey(period: string | undefined, now: Temporal.Instant = Temporal.Now.instant()): string {
   const { month, week } = periodsFor(now);
   if (period === LeaderboardPeriod.Month) return month;
   if (period === LeaderboardPeriod.Week) return week;

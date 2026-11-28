@@ -10,7 +10,8 @@ import {
 } from "discord-api-types/v10";
 import { Config } from "../util/config.ts";
 import type { GuildQuizConfig, QuizSchedule } from "../quizConfig.interfaces.ts";
-import { dueStart, EventDurationMs, startNeedingEvent } from "../handlers/quizSchedules.ts";
+import { Temporal } from "temporal-polyfill";
+import { dueStart, EventDuration, startNeedingEvent } from "../handlers/quizSchedules.ts";
 import { limitText } from "../handlers/quizMessages.ts";
 
 /** Discord allows 1 to 100 characters for an event's name and location. */
@@ -49,7 +50,7 @@ export async function eventLocation(
  */
 export async function runGuildSchedules(
   config: GuildQuizConfig,
-  now: number,
+  now: Temporal.Instant,
   context: InvocationContext,
 ): Promise<QuizSchedule[] | undefined> {
   let changed = false;
@@ -60,7 +61,7 @@ export async function runGuildSchedules(
 
     const start = dueStart(schedule, now);
     if (start !== undefined) {
-      updated.lastRunUtc = new Date(now).toISOString();
+      updated.lastRunUtc = now.toString();
       changed = true;
       try {
         const manager = await Config.quizManagerFactory.getQuizManager(config.guildId);
@@ -80,7 +81,7 @@ export async function runGuildSchedules(
 
     const eventStart = startNeedingEvent(updated, now);
     if (eventStart !== undefined) {
-      updated.eventCreatedForUtc = new Date(eventStart).toISOString();
+      updated.eventCreatedForUtc = eventStart.toString();
       changed = true;
       try {
         const daily = schedule.questionCount === 1;
@@ -89,8 +90,8 @@ export async function runGuildSchedules(
             name: limitText(daily ? `Question of the day: ${schedule.bankName}` : `Quiz: ${schedule.bankName}`, EventTextMax),
             description: "Answer with the buttons in the channel's chat. Top three get the glory!",
             privacy_level: GuildScheduledEventPrivacyLevel.GuildOnly,
-            scheduled_start_time: new Date(eventStart).toISOString(),
-            scheduled_end_time: new Date(eventStart + EventDurationMs).toISOString(),
+            scheduled_start_time: eventStart.toString(),
+            scheduled_end_time: eventStart.add(EventDuration).toString(),
             ...(await eventLocation(schedule.channelId)),
           } satisfies RESTPostAPIGuildScheduledEventJSONBody,
         });
@@ -115,7 +116,7 @@ export async function runGuildSchedules(
  */
 export async function quizSchedulerTimer(_timer: Timer, context: InvocationContext): Promise<void> {
   await Config.initialize(df.getClient(context));
-  const now = Date.now();
+  const now = Temporal.Now.instant();
 
   for (const config of await Config.guildQuizConfigStorage.listGuildConfigs()) {
     if (!config.schedules || config.schedules.length === 0) continue;

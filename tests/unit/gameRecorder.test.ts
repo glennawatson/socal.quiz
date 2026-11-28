@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Temporal } from "temporal-polyfill";
 import { Routes } from "discord-api-types/v10";
 
 vi.mock("../../src/util/config.ts", () => ({
@@ -31,11 +32,11 @@ const finished = () =>
 
 describe("periodsFor", () => {
   it("names the month and ISO week", () => {
-    expect(periodsFor(new Date("2026-11-28T12:00:00Z"))).toEqual({ month: "m:2026-11", week: "w:2026-W48" });
+    expect(periodsFor(Temporal.Instant.from("2026-11-28T12:00:00Z"))).toEqual({ month: "m:2026-11", week: "w:2026-W48" });
     // 1 January 2027 is a Friday, so it belongs to the last ISO week of 2026.
-    expect(periodsFor(new Date("2027-01-01T00:00:00Z")).week).toBe("w:2026-W53");
+    expect(periodsFor(Temporal.Instant.from("2027-01-01T00:00:00Z")).week).toBe("w:2026-W53");
     // 29 December 2025 is a Monday whose week belongs to 2026.
-    expect(periodsFor(new Date("2025-12-29T09:00:00Z")).week).toBe("w:2026-W01");
+    expect(periodsFor(Temporal.Instant.from("2025-12-29T09:00:00Z")).week).toBe("w:2026-W01");
   });
 });
 
