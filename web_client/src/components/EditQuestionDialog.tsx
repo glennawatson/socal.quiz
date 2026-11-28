@@ -115,7 +115,7 @@ export function EditQuestionDialog({
               <MDEditor
                 value={question.question}
                 onChange={(val) =>
-                  setQuestion({ ...question, question: val ?? "" })
+                  setQuestion({ ...question, question: val })
                 }
                 height={150}
               />
@@ -248,7 +248,7 @@ export function EditQuestionDialog({
                 onChange={(val) =>
                   setQuestion({
                     ...question,
-                    explanation: val ?? undefined,
+                    explanation: val === "" ? undefined : val,
                   })
                 }
                 height={120}
