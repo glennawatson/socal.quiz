@@ -14,13 +14,13 @@ vi.mock("@azure/functions", () => ({ app: { timer: vi.fn() } }));
 vi.mock("../../src/util/config.ts", () => ({
   Config: {
     initialize: vi.fn(),
-    rest: { post: vi.fn(), get: vi.fn(async () => ({ type: 0, name: "trivia" })) },
+    rest: { post: vi.fn(async () => ({ id: "event-1" })), patch: vi.fn(), get: vi.fn(async () => ({ type: 0, name: "trivia" })) },
     quizManagerFactory: { getQuizManager: vi.fn(async () => ({ startQuiz })) },
     guildQuizConfigStorage: { listGuildConfigs: vi.fn(), getConfig: vi.fn(), upsertConfig: vi.fn() },
   },
 }));
 
-import { eventLocation, quizSchedulerTimer, runGuildSchedules } from "../../src/functions/quizSchedulerTimer.ts";
+import { eventLocations, quizSchedulerTimer, runGuildSchedules } from "../../src/functions/quizSchedulerTimer.ts";
 import { Config } from "../../src/util/config.ts";
 import type { GuildQuizConfig } from "../../src/quizConfig.interfaces.ts";
 
@@ -74,12 +74,47 @@ describe("quiz scheduler", () => {
       scheduled_end_time: "2026-12-07T20:00:00Z",
     });
     expect(schedules![0]!.eventCreatedForUtc).toBe("2026-12-07T19:30:00Z");
+    expect(schedules![0]!.discordEventId).toBe("event-1");
   });
 
-  it("holds the event in a voice or stage channel, where players answer in its chat", async () => {
-    vi.mocked(Config.rest.get).mockResolvedValueOnce({ type: 2 }).mockResolvedValueOnce({ type: 13 });
-    expect(await eventLocation("vc")).toEqual({ entity_type: 2, channel_id: "vc" });
-    expect(await eventLocation("stage")).toEqual({ entity_type: 1, channel_id: "stage" });
+  it("holds the event in a voice or stage channel, with an external fallback for a stage", async () => {
+    vi.mocked(Config.rest.get).mockResolvedValueOnce({ type: 2, name: "Game night" }).mockResolvedValueOnce({ type: 13, name: "Main stage" });
+    expect(await eventLocations("vc")).toEqual([{ entity_type: 2, channel_id: "vc" }]);
+    expect(await eventLocations("stage")).toEqual([
+      { entity_type: 1, channel_id: "stage" },
+      { entity_type: 3, entity_metadata: { location: "#Main stage" } },
+    ]);
+  });
+
+  it("falls back to an external event when the stage event is refused", async () => {
+    vi.mocked(Config.rest.get).mockResolvedValueOnce({ type: 13, name: "Main stage" });
+    vi.mocked(Config.rest.post).mockRejectedValueOnce(new Error("Missing Permissions")).mockResolvedValueOnce({ id: "event-2" });
+
+    const schedules = await runGuildSchedules(
+      config({ createDiscordEvent: true, lastRunUtc: "2026-11-30T19:31:00Z" }),
+      now,
+      context,
+    );
+
+    const bodies = vi.mocked(Config.rest.post).mock.calls.map(([, options]) => (options as { body: { entity_type: number } }).body);
+    expect(bodies.map((b) => b.entity_type)).toEqual([1, 3]);
+    expect(schedules![0]!.discordEventId).toBe("event-2");
+  });
+
+  it("starts the Discord event made for the start that is due", async () => {
+    await runGuildSchedules(
+      config({ discordEventId: "event-9", eventCreatedForUtc: "2026-11-30T19:30:00.000Z" }),
+      now,
+      context,
+    );
+
+    expect(Config.rest.patch).toHaveBeenCalledWith(Routes.guildScheduledEvent("g", "event-9"), { body: { status: 2 } });
+    expect(startQuiz).toHaveBeenCalled();
+  });
+
+  it("leaves an event for a different start alone", async () => {
+    await runGuildSchedules(config({ discordEventId: "event-9", eventCreatedForUtc: "2026-12-07T19:30:00Z" }), now, context);
+    expect(Config.rest.patch).not.toHaveBeenCalled();
   });
 
   it("keeps going when the quiz or event cannot be created", async () => {

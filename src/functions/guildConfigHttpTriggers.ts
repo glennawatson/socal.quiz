@@ -108,7 +108,12 @@ export async function upsertGuildConfigHandler(
     requestBody.lastWinnerUserIds = existing?.lastWinnerUserIds;
     requestBody.schedules = requestBody.schedules?.map((schedule) => {
       const previous = existing?.schedules?.find((s) => s.scheduleId === schedule.scheduleId);
-      return { ...schedule, lastRunUtc: previous?.lastRunUtc, eventCreatedForUtc: previous?.eventCreatedForUtc };
+      return {
+        ...schedule,
+        lastRunUtc: previous?.lastRunUtc,
+        eventCreatedForUtc: previous?.eventCreatedForUtc,
+        discordEventId: previous?.discordEventId,
+      };
     });
 
     await Config.guildQuizConfigStorage.upsertConfig(requestBody);

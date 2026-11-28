@@ -81,6 +81,8 @@ export interface QuizSchedule {
   lastRunUtc?: string | undefined;
   /** The ISO start time the Discord event was created for, so it is created once. */
   eventCreatedForUtc?: string | undefined;
+  /** The Discord event created for that start, so it can be started when the quiz begins. Kept by the bot. */
+  discordEventId?: string | undefined;
 }
 
 /**

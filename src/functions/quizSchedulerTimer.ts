@@ -2,10 +2,13 @@ import { app, type InvocationContext, type Timer } from "@azure/functions";
 import * as df from "durable-functions";
 import {
   type APIChannel,
+  type APIGuildScheduledEvent,
   ChannelType,
+  type RESTPatchAPIGuildScheduledEventJSONBody,
   type RESTPostAPIGuildScheduledEventJSONBody,
   GuildScheduledEventEntityType,
   GuildScheduledEventPrivacyLevel,
+  GuildScheduledEventStatus,
   Routes,
 } from "discord-api-types/v10";
 import { Config } from "../util/config.ts";
@@ -17,27 +20,91 @@ import { limitText } from "../handlers/quizMessages.ts";
 /** Discord allows 1 to 100 characters for an event's name and location. */
 const EventTextMax = 100;
 
+/** Where a Discord event happens: the entity fields of the create request. */
+type EventLocation = Pick<RESTPostAPIGuildScheduledEventJSONBody, "entity_type" | "channel_id" | "entity_metadata">;
+
 /**
- * Works out where a Discord event happens. A voice or stage channel hosts the event itself, so members join the
- * call and play in its chat; a text channel is named as an external location.
+ * Works out where a Discord event can happen, best first. A voice or stage channel hosts the event itself, so members
+ * join the call and play in its chat; a text channel is named as an external location. A stage event also needs
+ * Manage Channels, Mute Members and Move Members, so an external event naming the stage is offered as a fallback.
  *
  * @param channelId - The quiz channel.
- * @returns The event's entity fields.
+ * @returns The event locations to try, in order.
  */
-export async function eventLocation(
-  channelId: string,
-): Promise<Pick<RESTPostAPIGuildScheduledEventJSONBody, "entity_type" | "channel_id" | "entity_metadata">> {
+export async function eventLocations(channelId: string): Promise<EventLocation[]> {
   const channel = (await Config.rest.get(Routes.channel(channelId))) as APIChannel;
-  if (channel.type === ChannelType.GuildVoice) {
-    return { entity_type: GuildScheduledEventEntityType.Voice, channel_id: channelId };
-  }
-  if (channel.type === ChannelType.GuildStageVoice) {
-    return { entity_type: GuildScheduledEventEntityType.StageInstance, channel_id: channelId };
-  }
-  return {
+  const external: EventLocation = {
     entity_type: GuildScheduledEventEntityType.External,
     entity_metadata: { location: limitText(channel.name ? `#${channel.name}` : "In the quiz channel", EventTextMax) },
   };
+  if (channel.type === ChannelType.GuildVoice) {
+    return [{ entity_type: GuildScheduledEventEntityType.Voice, channel_id: channelId }];
+  }
+  if (channel.type === ChannelType.GuildStageVoice) {
+    return [{ entity_type: GuildScheduledEventEntityType.StageInstance, channel_id: channelId }, external];
+  }
+  return [external];
+}
+
+/**
+ * Creates the Discord event for a scheduled quiz, trying each location until one is accepted.
+ *
+ * @param guildId - The guild.
+ * @param schedule - The schedule.
+ * @param start - When the quiz starts.
+ * @returns The created event's ID.
+ */
+async function createDiscordEvent(guildId: string, schedule: QuizSchedule, start: Temporal.Instant): Promise<string> {
+  const daily = schedule.questionCount === 1;
+  const base = {
+    name: limitText(daily ? `Question of the day: ${schedule.bankName}` : `Quiz: ${schedule.bankName}`, EventTextMax),
+    description: "Answer with the buttons in the channel's chat. Top three get the glory!",
+    privacy_level: GuildScheduledEventPrivacyLevel.GuildOnly,
+    scheduled_start_time: start.toString(),
+    scheduled_end_time: start.add(EventDuration).toString(),
+  };
+
+  const locations = await eventLocations(schedule.channelId);
+  let lastError: unknown;
+  for (const location of locations) {
+    try {
+      const event = (await Config.rest.post(Routes.guildScheduledEvents(guildId), {
+        body: { ...base, ...location } satisfies RESTPostAPIGuildScheduledEventJSONBody,
+      })) as APIGuildScheduledEvent;
+      return event.id;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Starts the Discord event made for this quiz. Discord starts external events itself, but leaves voice and stage
+ * events scheduled until the app starts them, and cancels them a few hours later otherwise.
+ *
+ * @param guildId - The guild.
+ * @param schedule - The schedule, with the event it created.
+ * @param start - The start that is running now.
+ * @param context - The invocation context, for logging.
+ * @returns A promise that resolves once the event is started, or the attempt has failed.
+ */
+async function startDiscordEvent(
+  guildId: string,
+  schedule: QuizSchedule,
+  start: Temporal.Instant,
+  context: InvocationContext,
+): Promise<void> {
+  if (!schedule.discordEventId || !schedule.eventCreatedForUtc) return;
+  if (Temporal.Instant.compare(Temporal.Instant.from(schedule.eventCreatedForUtc), start) !== 0) return;
+  try {
+    await Config.rest.patch(Routes.guildScheduledEvent(guildId, schedule.discordEventId), {
+      body: { status: GuildScheduledEventStatus.Active } satisfies RESTPatchAPIGuildScheduledEventJSONBody,
+    });
+  } catch (error) {
+    // An external event may already have started on its own; a missing event was deleted by someone.
+    context.log(`Could not start Discord event ${schedule.discordEventId}: ${String(error)}`);
+  }
 }
 
 /**
@@ -63,6 +130,7 @@ export async function runGuildSchedules(
     if (start !== undefined) {
       updated.lastRunUtc = now.toString();
       changed = true;
+      await startDiscordEvent(config.guildId, schedule, start, context);
       try {
         const manager = await Config.quizManagerFactory.getQuizManager(config.guildId);
         await manager.startQuiz({
@@ -82,21 +150,12 @@ export async function runGuildSchedules(
     const eventStart = startNeedingEvent(updated, now);
     if (eventStart !== undefined) {
       updated.eventCreatedForUtc = eventStart.toString();
+      updated.discordEventId = undefined;
       changed = true;
       try {
-        const daily = schedule.questionCount === 1;
-        await Config.rest.post(Routes.guildScheduledEvents(config.guildId), {
-          body: {
-            name: limitText(daily ? `Question of the day: ${schedule.bankName}` : `Quiz: ${schedule.bankName}`, EventTextMax),
-            description: "Answer with the buttons in the channel's chat. Top three get the glory!",
-            privacy_level: GuildScheduledEventPrivacyLevel.GuildOnly,
-            scheduled_start_time: eventStart.toString(),
-            scheduled_end_time: eventStart.add(EventDuration).toString(),
-            ...(await eventLocation(schedule.channelId)),
-          } satisfies RESTPostAPIGuildScheduledEventJSONBody,
-        });
+        updated.discordEventId = await createDiscordEvent(config.guildId, schedule, eventStart);
       } catch (error) {
-        // The bot needs the Create Events permission; the quiz still runs without the event.
+        // The bot needs Create Events (and View Channel and Connect for a voice channel); the quiz still runs without it.
         context.warn(`Could not create a Discord event for ${schedule.scheduleId}: ${String(error)}`);
       }
     }
