@@ -6,9 +6,16 @@ import { Question } from "../../src/question.interfaces.js";
 import {
   postQuestion,
   postInterQuestionMessage,
+  postRoundStart,
   sendQuestionSummary,
-  showScores,
+  showFinalResults,
+  showRoundResults,
 } from "../../src/handlers/quizStateManager.js";
+import {
+  buildFinalResultsMessage,
+  buildRoundResultsMessage,
+  buildRoundStartMessage,
+} from "../../src/handlers/quizMessages.js";
 import { QuizImageStorage } from "../../src/util/quizImageStorage.js";
 
 vi.mock("../../src/util/quizImageStorage.js");
@@ -43,17 +50,15 @@ describe("Quiz Functions", () => {
       mockGetQuestionImagePresignedUrl;
 
     quiz = {
-      answeredUsersForQuestion: new Set(),
-      currentQuestionId: "",
+      answeredUsersForQuestion: [],
+      currentQuestionId: undefined,
       guildId: "123",
-      questionBank: [],
-      correctUsersForQuestion: new Set(["user1", "user2"]),
+      rounds: [],
+      roundIndex: 0,
+      correctUsersForQuestion: ["user1", "user2"],
       channelId: "channel-id",
-      activeUsers: new Map([
-        ["user1", 10],
-        ["user2", 8],
-        ["user3", 5],
-      ]),
+      roundScores: { user1: 2, user2: 1 },
+      totalScores: { user1: 10, user2: 8, user3: 5 },
       advanceMode: "auto",
       summaryDurationMs: 5000,
       interQuestionMessages: [],
@@ -176,51 +181,68 @@ describe("Quiz Functions", () => {
     );
   });
 
-  it("should show scores", async () => {
-    await showScores(rest, quiz);
+  it("should post the final results with the top three", async () => {
+    await showFinalResults(rest, quiz);
+
+    expect(mockRestPost).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), {
+      body: buildFinalResultsMessage(quiz.totalScores),
+    });
+  });
+
+  it("should post the round results with the round scores and game totals", async () => {
+    quiz.rounds = [{ name: "Geography", questions: [question] }];
+
+    await showRoundResults(rest, quiz);
+
+    expect(mockRestPost).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), {
+      body: buildRoundResultsMessage(quiz.rounds[0]!, 1, quiz.roundScores, quiz.totalScores),
+    });
+  });
+
+  it("should not post round results when the round does not exist", async () => {
+    await showRoundResults(rest, quiz);
+
+    expect(mockRestPost).not.toHaveBeenCalled();
+  });
+
+  it("should announce the round using the first question's time when the round has none", async () => {
+    quiz.rounds = [
+      { name: "Warm up", questions: [question] },
+      { name: "Finals", questions: [question] },
+    ];
+    quiz.roundIndex = 1;
+
+    await postRoundStart(rest, quiz);
+
+    expect(mockRestPost).toHaveBeenCalledWith(Routes.channelMessages("channel-id"), {
+      body: buildRoundStartMessage(quiz.rounds[1]!, 2, 2, question.questionShowTimeMs),
+    });
+  });
+
+  it("should not announce a round with no questions", async () => {
+    quiz.rounds = [{ name: "Empty", questions: [] }];
+
+    await postRoundStart(rest, quiz);
+
+    expect(mockRestPost).not.toHaveBeenCalled();
+  });
+
+  it("should prefix the summary title with the round in a multi-round game", async () => {
+    quiz.rounds = [
+      { name: "One", questions: [question] },
+      { name: "Two", questions: [question] },
+    ];
+    quiz.roundIndex = 1;
+    question.explanationImagePartitionKey = undefined;
+
+    await sendQuestionSummary(rest, imageStorage, question, quiz, 3);
 
     expect(mockRestPost).toHaveBeenCalledWith(
       Routes.channelMessages("channel-id"),
-      {
-        body: {
-          embeds: [
-            {
-              title: "Quiz Scores",
-              description:
-                "<@user1>: 10 points\n<@user2>: 8 points\n<@user3>: 5 points\n",
-            },
-          ],
-        },
-      },
+      expect.objectContaining({
+        body: { embeds: [expect.objectContaining({ title: "Round 2 · Summary for Question 3" })] },
+      }),
     );
-  });
-
-  it("should handle no scores", async () => {
-    quiz.activeUsers.clear();
-
-    await showScores(rest, quiz);
-
-    expect(mockRestPost).toHaveBeenCalledWith(
-      Routes.channelMessages("channel-id"),
-      {
-        body: {
-          embeds: [
-            {
-              title: "Quiz Scores",
-              description: "No scores available.",
-            },
-          ],
-        },
-      },
-    );
-  });
-
-  it("should post scores even with empty channelId", async () => {
-    quiz.channelId = "";
-
-    await showScores(rest, quiz);
-
-    expect(mockRestPost).toHaveBeenCalled();
   });
 
   it("should handle question summary without explanation", async () => {

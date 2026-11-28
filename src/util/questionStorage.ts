@@ -11,6 +11,7 @@ import type { Answer } from "../answer.interfaces.js";
 import { ImageType, type IQuestionStorage } from "./IQuestionStorage.interfaces.js";
 import { QuizImageStorage } from "./quizImageStorage.js";
 import type { QuestionBank } from "../questionBank.interfaces.js";
+import { fromJsonProperties, toJsonProperties } from "./tableJson.js";
 
 /**
  * Manages question bank persistence in Azure Table Storage.
@@ -64,7 +65,8 @@ export class QuestionStorage implements IQuestionStorage {
    */
   async upsertQuestionBank(questionBank: QuestionBank): Promise<void> {
     const transaction = new TableTransaction();
-    transaction.upsertEntity<QuestionBank>(toTableEntity(questionBank));
+    // Replace rather than merge, so a bank that shrinks does not leave stale JSON parts behind.
+    transaction.upsertEntity(toTableEntity(questionBank), "Replace");
 
     await this.quizQuestionsClient.submitTransaction(transaction.actions);
   }
@@ -87,9 +89,8 @@ export class QuestionStorage implements IQuestionStorage {
    * @returns The question bank entity.
    */
   async getQuestionBank(guildId: string, bankName: string): Promise<QuestionBank> {
-    return await this.quizQuestionsClient.getEntity<TableEntity<QuestionBank>>(
-      guildId,
-      bankName);
+    const entity = await this.quizQuestionsClient.getEntity<TableEntity<QuestionBankColumns>>(guildId, bankName);
+    return fromTableEntity(entity);
   }
 
   /**
@@ -103,10 +104,8 @@ export class QuestionStorage implements IQuestionStorage {
       filter: odata`PartitionKey eq '${guildId}'`,
     };
 
-    const entitiesIter = this.quizQuestionsClient.listEntities<
-      TableEntity<QuestionBank>
-    >({
-      queryOptions: queryOptions,
+    const entitiesIter = this.quizQuestionsClient.listEntities<TableEntity<QuestionBankColumns>>({
+      queryOptions: { ...queryOptions, select: ["RowKey"] },
     });
 
     const bankNamesSet = new Set<string>();
@@ -187,20 +186,39 @@ export class QuestionStorage implements IQuestionStorage {
   }
 }
 
+/** The primitive columns of a question bank row; the questions are stored with {@link toJsonProperties}. */
+interface QuestionBankColumns {
+  guildId: string;
+  name: string;
+  [jsonColumn: string]: unknown;
+}
+
 /**
  * Converts a QuestionBank domain object into an Azure Table Storage entity with partition and row keys.
  *
  * @param questionBank - The question bank to convert.
  * @returns The Azure Table entity representation.
  */
-function toTableEntity(
-  questionBank: QuestionBank
-): TableEntity<QuestionBank> {
+function toTableEntity(questionBank: QuestionBank): TableEntity<QuestionBankColumns> {
   return {
-    guildId: questionBank.guildId,
     partitionKey: questionBank.guildId,
     rowKey: questionBank.name,
-    questions: questionBank.questions,
+    guildId: questionBank.guildId,
     name: questionBank.name,
+    ...toJsonProperties("questions", questionBank.questions),
+  };
+}
+
+/**
+ * Converts a stored row back into a QuestionBank.
+ *
+ * @param entity - The Azure Table entity.
+ * @returns The question bank.
+ */
+function fromTableEntity(entity: TableEntity<QuestionBankColumns>): QuestionBank {
+  return {
+    guildId: entity.guildId,
+    name: entity.name,
+    questions: fromJsonProperties<Question[]>(entity, "questions") ?? [],
   };
 }

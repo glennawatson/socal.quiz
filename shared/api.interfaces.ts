@@ -34,6 +34,24 @@ export interface QuestionBankRequestBody extends QuestionBank {
   questions: QuestionRequestBody[];
 }
 
+/** A Discord role the quizmaster role can be chosen from. */
+export interface GuildRoleSummary {
+  /** The Discord role ID. */
+  id: string;
+  /** The role name. */
+  name: string;
+  /** The role colour as an RGB integer; 0 means no colour. */
+  color: number;
+}
+
+/** The guild's roles and whether the caller may change the quizmaster role. */
+export interface GuildRolesResponse {
+  /** Whether the caller owns the guild or has Manage Server. */
+  canManageGuild: boolean;
+  /** The roles, highest first. */
+  roles: GuildRoleSummary[];
+}
+
 /**
  * Result of upserting a single question, indicating success or failure.
  */

@@ -10,6 +10,11 @@ import { REST } from "@discordjs/rest";
 import type { QuizState } from "./quizState.interfaces.js";
 import type { InterQuestionMessage } from "../quizConfig.interfaces.js";
 import { composeAnswerGrid } from "../util/answerImageComposer.js";
+import {
+  buildFinalResultsMessage,
+  buildRoundResultsMessage,
+  buildRoundStartMessage,
+} from "./quizMessages.js";
 
 /**
  * Posts a question summary embed showing the correct answer, how many users
@@ -38,10 +43,10 @@ export async function sendQuestionSummary(
   }
 
   const correctAnswerText: string = correctAnswer.answer;
-  const correctCount: number = quiz.correctUsersForQuestion.size;
+  const correctCount: number = quiz.correctUsersForQuestion.length;
 
   const summaryEmbed = new EmbedBuilder()
-    .setTitle(`Summary for Question ${questionNumber}`)
+    .setTitle(`${roundLabel(quiz)}Summary for Question ${questionNumber}`)
     .setDescription(
       `${correctCount} user(s) answered correctly!\n` +
         `The correct answer was: ${correctAnswerText}` +
@@ -157,42 +162,68 @@ export async function postQuestion(
 }
 
 /**
- * Posts the final quiz leaderboard, sorted by score descending, to the channel.
+ * Prefixes titles with the round when the game has more than one.
+ *
+ * @param quiz - The quiz state.
+ * @returns For example "Round 2 · ", or an empty string for a single-round game.
+ */
+function roundLabel(quiz: QuizState): string {
+  return quiz.rounds.length > 1 ? `Round ${quiz.roundIndex + 1} · ` : "";
+}
+
+/**
+ * Announces the start of the current round.
  *
  * @param rest - The Discord REST client.
- * @param quiz - The current quiz state.
- * @returns A promise that resolves when scores are posted.
+ * @param quiz - The quiz state, with `roundIndex` set to the round starting.
+ * @returns A promise that resolves when the message is posted.
  */
-export async function showScores(rest: REST, quiz: QuizState): Promise<void> {
-  const channelId: string = quiz.channelId;
-
-  console.debug(
-    `showing the scores for quiz in ${quiz.channelId} with ${quiz.activeUsers.size} user entries.`,
-  );
-
-  const scoreEntries: [string, number][] = quiz.activeUsers.entries()
-    .toArray()
-    .sort(([, scoreA], [, scoreB]) => scoreB - scoreA); // Higher scores first
-
-  let scoreDescription = "";
-  for (const [userId, score] of scoreEntries) {
-    scoreDescription += `<@${userId}>: ${score} points\n`;
+export async function postRoundStart(rest: REST, quiz: QuizState): Promise<void> {
+  const round = quiz.rounds[quiz.roundIndex];
+  const firstQuestion = round?.questions[0];
+  if (!round || !firstQuestion) {
+    return;
   }
 
-  if (scoreDescription === "") {
-    scoreDescription = "No scores available.";
+  // A round without its own time uses each question's time; show the first question's as a guide.
+  await rest.post(Routes.channelMessages(quiz.channelId), {
+    body: buildRoundStartMessage(
+      round,
+      quiz.roundIndex + 1,
+      quiz.rounds.length,
+      firstQuestion.questionShowTimeMs,
+    ),
+  });
+}
+
+/**
+ * Posts the current round's scores and the game totals so far.
+ *
+ * @param rest - The Discord REST client.
+ * @param quiz - The quiz state, with `totalScores` already including this round.
+ * @returns A promise that resolves when the message is posted.
+ */
+export async function showRoundResults(rest: REST, quiz: QuizState): Promise<void> {
+  const round = quiz.rounds[quiz.roundIndex];
+  if (!round) {
+    return;
   }
 
-  console.debug(`sending final scores to channel ${channelId}`);
+  await rest.post(Routes.channelMessages(quiz.channelId), {
+    body: buildRoundResultsMessage(round, quiz.roundIndex + 1, quiz.roundScores, quiz.totalScores),
+  });
+}
 
-  const summaryEmbed = new EmbedBuilder()
-    .setTitle("Quiz Scores")
-    .setDescription(scoreDescription);
-
-  await rest.post(Routes.channelMessages(channelId), {
-    body: {
-      embeds: [summaryEmbed.toJSON()],
-    },
+/**
+ * Posts the end-of-game congratulations with the top three and final standings.
+ *
+ * @param rest - The Discord REST client.
+ * @param quiz - The finished quiz state.
+ * @returns A promise that resolves when the message is posted.
+ */
+export async function showFinalResults(rest: REST, quiz: QuizState): Promise<void> {
+  await rest.post(Routes.channelMessages(quiz.channelId), {
+    body: buildFinalResultsMessage(quiz.totalScores),
   });
 }
 

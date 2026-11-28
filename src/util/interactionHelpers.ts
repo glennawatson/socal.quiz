@@ -136,3 +136,33 @@ export function getOptionValue(
   }
   return undefined;
 }
+
+/**
+ * Extracts an integer option value from a slash command's options.
+ *
+ * @param options - The interaction data options to search.
+ * @param name - The option name to match.
+ * @returns The integer value, or undefined if the option was not given.
+ */
+export function getIntegerOptionValue(
+  options: APIApplicationCommandInteractionDataOption[] | undefined,
+  name: string,
+): number | undefined {
+  const option = options?.find((o) => o.name === name);
+  return option?.type === ApplicationCommandOptionType.Integer ? option.value : undefined;
+}
+
+/**
+ * Extracts a role option's role ID from a slash command's options.
+ *
+ * @param options - The interaction data options to search.
+ * @param name - The option name to match.
+ * @returns The Discord role ID, or undefined if the option was not given.
+ */
+export function getRoleOptionValue(
+  options: APIApplicationCommandInteractionDataOption[] | undefined,
+  name: string,
+): string | undefined {
+  const option = options?.find((o) => o.name === name);
+  return option?.type === ApplicationCommandOptionType.Role ? option.value : undefined;
+}

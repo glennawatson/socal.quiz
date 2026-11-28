@@ -8,7 +8,7 @@ import { Config } from "../util/config.js";
 import {ImageType} from "../util/IQuestionStorage.interfaces.js";
 import {
   isErrorResponse, isValidationSuccess, validateAuth,
-  validateAuthAndGuildOwnership,
+  validateAuthAndQuizMasterAccess,
 } from "../util/authHelper.js";
 import { type APIGuild, Routes } from "discord-api-types/v10";
 import type { Question } from "../question.interfaces.js";
@@ -136,7 +136,7 @@ function isErrorValidationResult(validationResult: ValidationResult | HttpRespon
 async function validate(req: HttpRequest,
                   context: InvocationContext) : Promise<ValidationResult | HttpResponseInit>
 {
-  const authResult = await validateAuthAndGuildOwnership(req, context);
+  const authResult = await validateAuthAndQuizMasterAccess(req, context);
   if (isErrorResponse(authResult)) return authResult;
   const { guildId } = authResult;
 
@@ -201,7 +201,7 @@ export async function getQuestionBankHandler(
   req: HttpRequest,
   context: InvocationContext,
 ): Promise<HttpResponseInit> {
-  const authResult = await validateAuthAndGuildOwnership(req, context);
+  const authResult = await validateAuthAndQuizMasterAccess(req, context);
   if (isErrorResponse(authResult)) return authResult;
   const { guildId } = authResult;
 
@@ -252,7 +252,7 @@ export async function upsertQuestionBankHandler(
     req: HttpRequest,
     context: InvocationContext,
 ): Promise<HttpResponseInit> {
-  const authResult = await validateAuthAndGuildOwnership(req, context);
+  const authResult = await validateAuthAndQuizMasterAccess(req, context);
   if (isErrorResponse(authResult)) return authResult;
 
   const guildId: string = authResult.guildId;
@@ -322,7 +322,7 @@ export async function getQuestionBankNamesHandler(
   req: HttpRequest,
   context: InvocationContext,
 ): Promise<HttpResponseInit> {
-  const authResult = await validateAuthAndGuildOwnership(req, context);
+  const authResult = await validateAuthAndQuizMasterAccess(req, context);
   if (isErrorResponse(authResult)) return authResult;
   const { guildId } = authResult;
 

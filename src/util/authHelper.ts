@@ -1,15 +1,25 @@
 import { HttpRequest, type HttpResponseInit, InvocationContext } from "@azure/functions";
 import { Config } from "./config.js";
-import type { APIGuild, APIUser } from "discord-api-types/v10";
+import type { RESTAPIPartialCurrentUserGuild, APIUser } from "discord-api-types/v10";
+import { canManageGuild } from "./quizMasterAccess.js";
 
 await Config.initialize();
 
+/** A user allowed to edit a guild's quizzes. */
+export interface QuizMasterAuth {
+  /** The Discord user ID. */
+  userId: string;
+  /** The guild being edited. */
+  guildId: string;
+  /** Whether the user owns the guild or has Manage Server, and so may change who the quizmasters are. */
+  canManageGuild: boolean;
+}
+
 /**
- * Result of an authentication + guild ownership check.
- * Either a successful result containing `userId` and `guildId`, or an
- * {@link HttpResponseInit} error response to return to the caller.
+ * Result of an authentication + quizmaster check.
+ * Either the {@link QuizMasterAuth} on success, or an {@link HttpResponseInit} error response to return to the caller.
  */
-export type AuthResult = { userId: string; guildId: string } | HttpResponseInit;
+export type AuthResult = QuizMasterAuth | HttpResponseInit;
 
 /**
  * Type guard that checks whether an {@link AuthResult} is an error HTTP response.
@@ -22,14 +32,15 @@ export function isErrorResponse(result: AuthResult): result is HttpResponseInit 
 }
 
 /**
- * Validates the request's Discord OAuth2 bearer token and verifies the
- * authenticated user owns the guild specified in the `guildId` query parameter.
+ * Validates the request's Discord OAuth2 bearer token and checks that the user is a quizmaster in the
+ * guild named by the `guildId` query parameter: its owner, a member with Manage Server, or a member
+ * of the guild's quizmaster Discord role.
  *
  * @param req - The incoming HTTP request (must include an `Authorization` header and `guildId` query param).
  * @param context - The Azure Functions invocation context for logging.
- * @returns The authenticated user's ID and guild ID on success, or an HTTP error response.
+ * @returns The authenticated user on success, or an HTTP error response.
  */
-export async function validateAuthAndGuildOwnership(
+export async function validateAuthAndQuizMasterAccess(
   req: HttpRequest,
   context: InvocationContext
 ): Promise<AuthResult> {
@@ -79,7 +90,7 @@ export async function validateAuthAndGuildOwnership(
       };
     }
 
-    const userGuilds = (await userGuildsResponse.json()) as APIGuild[];
+    const userGuilds = (await userGuildsResponse.json()) as RESTAPIPartialCurrentUserGuild[];
 
     const userResponse = await fetch('https://discord.com/api/v10/users/@me', { headers });
     if (!userResponse.ok) {
@@ -94,18 +105,27 @@ export async function validateAuthAndGuildOwnership(
     const user = (await userResponse.json()) as APIUser;
 
     const userGuild = userGuilds.find(guild => guild.id === guildId);
-
-    if (!userGuild?.owner) {
-      console.error("not a user guild owner");
+    if (
+      !userGuild ||
+      !(await Config.quizMasterAccess.isUserQuizMaster(guildId, user.id, {
+        isOwner: userGuild.owner,
+        permissions: userGuild.permissions,
+      }))
+    ) {
+      console.error(`user ${user.id} is not a quizmaster in guild ${guildId}`);
 
       return {
         status: 403,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify('You do not own this guild'),
+        body: JSON.stringify('Only quizmasters can edit this server\'s quizzes'),
       };
     }
 
-    return { userId: user.id, guildId };
+    return {
+      userId: user.id,
+      guildId,
+      canManageGuild: userGuild.owner === true || canManageGuild(userGuild.permissions),
+    };
   } catch (error) {
     context.error(`Authorization error: ${String(error)}`);
     return {

@@ -1,12 +1,27 @@
-import {
-  RestError,
-  TableClient,
-  type TableEntity,
-} from "@azure/data-tables";
-import {
-  defaultQuizConfig,
+import { RestError, TableClient, type TableEntity } from "@azure/data-tables";
+import { defaultQuizConfig } from "../quizConfig.interfaces.js";
+import type {
+  GuildQuizConfig,
+  InterQuestionMessage,
+  QuizAdvanceMode,
+  QuizRoundConfig,
+  ResolvedQuizConfig,
 } from "../quizConfig.interfaces.js";
-import type { GuildQuizConfig, ResolvedQuizConfig } from "../quizConfig.interfaces.js";
+import { fromJsonProperties, toJsonProperties } from "./tableJson.js";
+
+/** The guild-wide config scope. */
+export const DefaultConfigScope = "default";
+
+/** The primitive columns of a config row; lists are stored with {@link toJsonProperties}. */
+interface GuildQuizConfigColumns {
+  guildId: string;
+  scope: string;
+  defaultQuestionShowTimeMs?: number | undefined;
+  advanceMode?: QuizAdvanceMode | undefined;
+  summaryDurationMs?: number | undefined;
+  quizMasterRoleId?: string | undefined;
+  [jsonColumn: string]: unknown;
+}
 
 /** Manages per-guild quiz configuration in Azure Table Storage, supporting guild-level and bank-level config scopes. */
 export class GuildQuizConfigStorage {
@@ -22,14 +37,10 @@ export class GuildQuizConfigStorage {
     if (tableClient) {
       this.configClient = tableClient;
     } else {
-      connectionString =
-        connectionString ?? process.env.AZURE_STORAGE_CONNECTION_STRING;
+      connectionString ??= process.env.AZURE_STORAGE_CONNECTION_STRING;
       if (!connectionString) throw new Error("Invalid connection string");
 
-      this.configClient = TableClient.fromConnectionString(
-        connectionString,
-        "GuildQuizConfig",
-      );
+      this.configClient = TableClient.fromConnectionString(connectionString, "GuildQuizConfig");
     }
   }
 
@@ -46,17 +57,12 @@ export class GuildQuizConfigStorage {
    * Retrieves the quiz config for a given guild and scope, returning undefined if none exists.
    *
    * @param guildId - The guild identifier.
-   * @param scope - The configuration scope (e.g. "default" or a bank name).
+   * @param scope - The configuration scope ("default" or a bank name).
    * @returns The quiz config if found, or undefined.
    */
-  public async getConfig(
-    guildId: string,
-    scope: string,
-  ): Promise<GuildQuizConfig | undefined> {
+  public async getConfig(guildId: string, scope: string): Promise<GuildQuizConfig | undefined> {
     try {
-      const entity = await this.configClient.getEntity<
-        TableEntity<GuildQuizConfig>
-      >(guildId, scope);
+      const entity = await this.configClient.getEntity<TableEntity<GuildQuizConfigColumns>>(guildId, scope);
       return fromTableEntity(entity);
     } catch (error) {
       if (error instanceof RestError && error.statusCode === 404) {
@@ -67,13 +73,14 @@ export class GuildQuizConfigStorage {
   }
 
   /**
-   * Inserts or updates a quiz config entry, keyed by guild ID and scope.
+   * Inserts or replaces a quiz config entry, keyed by guild ID and scope.
    *
    * @param config - The quiz config to upsert.
    * @returns A promise that resolves when the upsert completes.
    */
   public async upsertConfig(config: GuildQuizConfig): Promise<void> {
-    await this.configClient.upsertEntity(toTableEntity(config));
+    // Replace rather than merge, so a list that shrinks does not leave stale JSON parts behind.
+    await this.configClient.upsertEntity(toTableEntity(config), "Replace");
   }
 
   /**
@@ -89,39 +96,30 @@ export class GuildQuizConfigStorage {
 
   /**
    * Merges guild-level and bank-level config with system defaults, returning a fully resolved config.
+   * The quizmaster role only comes from the guild scope and rounds only from the bank scope.
    *
    * @param guildId - The guild identifier.
    * @param bankName - The optional question bank name to check for bank-level overrides.
    * @returns The fully resolved quiz config with all defaults applied.
    */
-  public async getEffectiveConfig(
-    guildId: string,
-    bankName?: string  ,
-  ): Promise<ResolvedQuizConfig> {
-    const guildConfig = await this.getConfig(guildId, "default");
-
-    let bankConfig: GuildQuizConfig | undefined;
-    if (bankName) {
-      bankConfig = await this.getConfig(guildId, bankName);
-    }
+  public async getEffectiveConfig(guildId: string, bankName?: string): Promise<ResolvedQuizConfig> {
+    const guildConfig = await this.getConfig(guildId, DefaultConfigScope);
+    const bankConfig = bankName ? await this.getConfig(guildId, bankName) : undefined;
 
     return {
       defaultQuestionShowTimeMs:
         bankConfig?.defaultQuestionShowTimeMs ??
         guildConfig?.defaultQuestionShowTimeMs ??
         defaultQuizConfig.defaultQuestionShowTimeMs,
-      advanceMode:
-        bankConfig?.advanceMode ??
-        guildConfig?.advanceMode ??
-        defaultQuizConfig.advanceMode,
+      advanceMode: bankConfig?.advanceMode ?? guildConfig?.advanceMode ?? defaultQuizConfig.advanceMode,
       interQuestionMessages:
         bankConfig?.interQuestionMessages ??
         guildConfig?.interQuestionMessages ??
         defaultQuizConfig.interQuestionMessages,
       summaryDurationMs:
-        bankConfig?.summaryDurationMs ??
-        guildConfig?.summaryDurationMs ??
-        defaultQuizConfig.summaryDurationMs,
+        bankConfig?.summaryDurationMs ?? guildConfig?.summaryDurationMs ?? defaultQuizConfig.summaryDurationMs,
+      quizMasterRoleId: guildConfig?.quizMasterRoleId ?? defaultQuizConfig.quizMasterRoleId,
+      rounds: bankConfig?.rounds ?? defaultQuizConfig.rounds,
     };
   }
 }
@@ -132,9 +130,7 @@ export class GuildQuizConfigStorage {
  * @param config - The guild quiz config to convert.
  * @returns The Azure Table entity representation.
  */
-function toTableEntity(
-  config: GuildQuizConfig,
-): TableEntity<GuildQuizConfig> {
+function toTableEntity(config: GuildQuizConfig): TableEntity<GuildQuizConfigColumns> {
   return {
     partitionKey: config.guildId,
     rowKey: config.scope,
@@ -142,8 +138,10 @@ function toTableEntity(
     scope: config.scope,
     defaultQuestionShowTimeMs: config.defaultQuestionShowTimeMs,
     advanceMode: config.advanceMode,
-    interQuestionMessages: config.interQuestionMessages,
     summaryDurationMs: config.summaryDurationMs,
+    quizMasterRoleId: config.quizMasterRoleId,
+    ...toJsonProperties("interQuestionMessages", config.interQuestionMessages),
+    ...toJsonProperties("rounds", config.rounds),
   };
 }
 
@@ -153,15 +151,15 @@ function toTableEntity(
  * @param entity - The Azure Table entity to convert.
  * @returns The plain GuildQuizConfig object.
  */
-function fromTableEntity(
-  entity: TableEntity<GuildQuizConfig>,
-): GuildQuizConfig {
+function fromTableEntity(entity: TableEntity<GuildQuizConfigColumns>): GuildQuizConfig {
   return {
     guildId: entity.partitionKey,
     scope: entity.rowKey,
     defaultQuestionShowTimeMs: entity.defaultQuestionShowTimeMs,
     advanceMode: entity.advanceMode,
-    interQuestionMessages: entity.interQuestionMessages,
     summaryDurationMs: entity.summaryDurationMs,
+    quizMasterRoleId: entity.quizMasterRoleId,
+    interQuestionMessages: fromJsonProperties<InterQuestionMessage[]>(entity, "interQuestionMessages"),
+    rounds: fromJsonProperties<QuizRoundConfig[]>(entity, "rounds"),
   };
 }

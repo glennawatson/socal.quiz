@@ -6,7 +6,6 @@ import {
 import {
   type APIChatInputApplicationCommandInteraction,
   type APIInteractionResponse,
-  PermissionFlagsBits,
 } from "discord-api-types/v10";
 import {
   createEphemeralResponse,
@@ -42,8 +41,7 @@ export class DeleteQuestionBankCommand implements IDiscordCommand {
           .setDescription("The name of the question bank")
           .setRequired(true)
           .setAutocomplete(true),
-      )
-      .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
+      );
   }
 
   public name = "delete_question_bank";

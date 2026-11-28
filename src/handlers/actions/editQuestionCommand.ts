@@ -13,7 +13,6 @@ import {
   type APIModalSubmitInteraction,
   ComponentType,
   InteractionResponseType,
-  PermissionFlagsBits,
   TextInputStyle,
 } from "discord-api-types/v10";
 import {
@@ -301,8 +300,7 @@ export class EditQuestionCommand implements IModalHandlerCommand {
                 .setName(EditQuestionCommand.optionIds.questionId)
                 .setDescription("The ID of the question")
                 .setRequired(true),
-        )
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
+        );
   }
 
   public name = "edit_question";
@@ -447,7 +445,7 @@ export class EditQuestionCommand implements IModalHandlerCommand {
     });
 
     const answerIndex = question.answers.findIndex(
-        (x) => x.answerId == question.correctAnswerId,
+        (x) => x.answerId === question.correctAnswerId,
     );
 
     // Correct answer index (last row)

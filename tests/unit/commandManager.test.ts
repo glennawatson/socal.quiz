@@ -14,14 +14,23 @@ import { CommandManager } from "../../src/handlers/actions/commandManager.js";
 import { createEphemeralResponse } from "../../src/util/interactionHelpers.js";
 import { SlashCommandBuilder } from "@discordjs/builders";
 import { IModalHandlerCommand } from "../../src/handlers/actions/discordCommand.interfaces.js";
+import { QuizMasterAccess } from "../../src/util/quizMasterAccess.js";
+import { defaultQuizConfig } from "../../src/quizConfig.interfaces.js";
+
+const quizMasterDenied =
+  "Only quizmasters can use this command. Ask a server manager to give you the quizmaster role.";
 
 describe("CommandManager", () => {
   let commandManager: CommandManager;
   const clientId = "testClientId";
   const guildId = "testGuildId";
   let putSpy: any;
+  let quizMasterRoleId: string | undefined;
+  let configStorageMock: any;
+  let quizMasterAccess: QuizMasterAccess;
 
   beforeEach(() => {
+    quizMasterRoleId = undefined;
     const botServiceMock = {
       // Mock any methods or properties used from DiscordBotService
     } as any;
@@ -33,15 +42,25 @@ describe("CommandManager", () => {
     const restMock = {
       put: vi.fn().mockResolvedValue({}),
       post: vi.fn().mockResolvedValue({}),
+      get: vi.fn().mockResolvedValue([]),
     } as any;
 
     putSpy = restMock.put;
+
+    configStorageMock = {
+      getEffectiveConfig: vi.fn(async () => ({ ...defaultQuizConfig, quizMasterRoleId })),
+      getConfig: vi.fn().mockResolvedValue(undefined),
+      upsertConfig: vi.fn().mockResolvedValue(undefined),
+    };
+    quizMasterAccess = new QuizMasterAccess(configStorageMock, restMock);
 
     commandManager = new CommandManager(
       botServiceMock,
       questionStorageMock,
       clientId,
       restMock,
+      quizMasterAccess,
+      configStorageMock,
     );
   });
 
@@ -281,16 +300,12 @@ describe("CommandManager", () => {
         interaction as any,
       );
 
-      expect(response).toEqual(
-        createEphemeralResponse(
-          "You need the Manage Server permission or the QuizAdmin role to use this command.",
-        ),
-      );
+      expect(response).toEqual(createEphemeralResponse(quizMasterDenied));
       expect(mockModalCommand.handleModalSubmit).not.toHaveBeenCalled();
     });
 
-    it("should allow modal submit for admin command with QuizAdmin role", async () => {
-      commandManager.setQuizAdminRoleId("quiz-admin-role-id");
+    it("should allow modal submit for admin command with the guild's quizmaster role", async () => {
+      quizMasterRoleId = "quiz-admin-role-id";
 
       const mockModalCommand: IModalHandlerCommand = {
         execute(
@@ -326,6 +341,7 @@ describe("CommandManager", () => {
         version: 1,
         attachment_size_limit: 8388608,
         type: InteractionType.ModalSubmit,
+        guild_id: "guild1",
         data: {
           custom_id: "add_question_to_bank",
           components: [],
@@ -484,12 +500,72 @@ describe("CommandManager", () => {
         interaction as any,
       );
 
-      expect(response).toEqual(
-        createEphemeralResponse(
-          "You need the Manage Server permission or the QuizAdmin role to use this command.",
-        ),
-      );
+      expect(response).toEqual(createEphemeralResponse(quizMasterDenied));
       expect(mockCommand.execute).not.toHaveBeenCalled();
+    });
+
+    const memberInteraction = (name: string, member: { roles: string[]; permissions: string }) =>
+      ({
+        type: InteractionType.ApplicationCommand,
+        guild_id: "guild1",
+        channel: { id: "123", type: ChannelType.GuildText },
+        data: { name, id: "", type: ApplicationCommandType.ChatInput },
+        member: { user: { id: "user-id" }, ...member },
+      }) as any;
+
+    const registerStub = (name: string) => {
+      const command = {
+        data: () => new SlashCommandBuilder().setName(name).setDescription(name),
+        execute: vi.fn().mockResolvedValue(createEphemeralResponse("ran")),
+        name,
+      };
+      commandManager.registerCommand(command);
+      return command;
+    };
+
+    it("should let a member of a role named Quiz Master run quiz commands when no role is configured", async () => {
+      const command = registerStub("skip_round");
+      const restWithRoles = { get: vi.fn().mockResolvedValue([{ id: "qm-role", name: "Quiz Master" }]) } as any;
+      const cm = new CommandManager(
+        {} as any,
+        {} as any,
+        clientId,
+        restWithRoles,
+        new QuizMasterAccess(configStorageMock, restWithRoles),
+        configStorageMock,
+      );
+      cm.registerCommand(command);
+
+      const response = await cm.handleInteraction(memberInteraction("skip_round", { roles: ["qm-role"], permissions: "0" }));
+
+      expect(response).toEqual(createEphemeralResponse("ran"));
+    });
+
+    it("should only let members with Manage Server set the quizmaster role", async () => {
+      const command = registerStub("set_quizmaster_role");
+      quizMasterRoleId = "qm-role";
+
+      const denied = await commandManager.handleInteraction(
+        memberInteraction("set_quizmaster_role", { roles: ["qm-role"], permissions: "0" }),
+      );
+      expect(denied).toEqual(createEphemeralResponse("You need the Manage Server permission to use this command."));
+      expect(command.execute).not.toHaveBeenCalled();
+
+      const allowed = await commandManager.handleInteraction(
+        memberInteraction("set_quizmaster_role", { roles: [], permissions: (1n << 5n).toString() }),
+      );
+      expect(allowed).toEqual(createEphemeralResponse("ran"));
+    });
+
+    it("should let anyone use commands that are not restricted", async () => {
+      const command = registerStub("open_command");
+
+      const response = await commandManager.handleInteraction(
+        memberInteraction("open_command", { roles: [], permissions: "0" }),
+      );
+
+      expect(response).toEqual(createEphemeralResponse("ran"));
+      expect(command.execute).toHaveBeenCalled();
     });
   });
 
@@ -500,7 +576,7 @@ describe("CommandManager", () => {
       } as any;
 
       const restMock = { put: vi.fn().mockResolvedValue({}), post: vi.fn().mockResolvedValue({}) } as any;
-      const cm = new CommandManager({} as any, questionStorageMock, clientId, restMock);
+      const cm = new CommandManager({} as any, questionStorageMock, clientId, restMock, quizMasterAccess, configStorageMock);
 
       const interaction = {
         type: InteractionType.ApplicationCommandAutocomplete,
@@ -547,7 +623,7 @@ describe("CommandManager", () => {
       } as any;
 
       const restMock = { put: vi.fn().mockResolvedValue({}), post: vi.fn().mockResolvedValue({}) } as any;
-      const cm = new CommandManager({} as any, questionStorageMock, clientId, restMock);
+      const cm = new CommandManager({} as any, questionStorageMock, clientId, restMock, quizMasterAccess, configStorageMock);
 
       const interaction = {
         type: InteractionType.ApplicationCommandAutocomplete,

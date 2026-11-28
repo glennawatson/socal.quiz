@@ -1,24 +1,22 @@
 import type { IDiscordCommand } from "./discordCommand.interfaces.js";
-import {
-  type APIChatInputApplicationCommandInteraction,
-  type APIInteractionResponse,
-  PermissionFlagsBits,
+import type {
+  APIChatInputApplicationCommandInteraction,
+  APIInteractionResponse,
 } from "discord-api-types/v10";
 import {
   generateErrorResponse,
   generateOptionMissingErrorResponse,
+  getIntegerOptionValue,
   getOptionValue,
 } from "../../util/interactionHelpers.js";
-import {
-  SlashCommandBuilder,
-  type SlashCommandOptionsOnlyBuilder,
-} from "@discordjs/builders";
+import { SlashCommandBuilder, type SlashCommandOptionsOnlyBuilder } from "@discordjs/builders";
 import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.js";
-import type { QuizAdvanceMode } from "../../quizConfig.interfaces.js";
+import { QuizAdvanceMode } from "../../quizConfig.interfaces.js";
 
-/** Handles the /start_quiz slash command to begin a quiz session in a Discord channel. */
+/** Handles the /start_quiz slash command, which starts a game from a question bank. */
 export class StartQuizCommand implements IDiscordCommand {
   private readonly quizStateManager: QuizManagerFactoryManager;
+
   /**
    * @param quizStateManager - The factory manager for quiz instances.
    */
@@ -26,39 +24,52 @@ export class StartQuizCommand implements IDiscordCommand {
     this.quizStateManager = quizStateManager;
   }
 
+  public readonly name = "start_quiz";
+
   /**
-   * Returns the slash command definition including bankname and mode options.
+   * Returns the slash command definition: the bank, the mode, and optionally which questions or round to play.
    *
    * @returns The slash command builder.
    */
   public data(): SlashCommandOptionsOnlyBuilder {
     return new SlashCommandBuilder()
       .setName(this.name)
-      .setDescription("Start a quiz")
+      .setDescription("Start a quiz from a question bank")
       .addStringOption((option) =>
         option
           .setName("bankname")
-          .setDescription("The name of the question bank")
+          .setDescription("The question bank to play")
           .setRequired(true)
           .setAutocomplete(true),
       )
       .addStringOption((option) =>
         option
           .setName("mode")
-          .setDescription("Quiz advance mode")
+          .setDescription("Automatic runs through the bank on timers; manual waits for /next_question")
           .addChoices(
-            { name: "Auto", value: "auto" },
-            { name: "Manual", value: "manual" },
+            { name: "Automatic", value: QuizAdvanceMode.Auto },
+            { name: "Manual", value: QuizAdvanceMode.Manual },
           )
           .setRequired(false),
       )
-      .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
+      .addStringOption((option) =>
+        option
+          .setName("questions")
+          .setDescription("Only play these question numbers as one round, for example 1,3,5-7")
+          .setMaxLength(200)
+          .setRequired(false),
+      )
+      .addIntegerOption((option) =>
+        option
+          .setName("round")
+          .setDescription("Only play this round of the bank")
+          .setMinValue(1)
+          .setRequired(false),
+      );
   }
 
-  public name = "start_quiz";
-
   /**
-   * Starts a quiz session using the specified question bank and optional advance mode.
+   * Starts a quiz in the channel the command was used in.
    *
    * @param interaction - The incoming chat command interaction.
    * @returns A promise that resolves to an interaction response.
@@ -68,28 +79,29 @@ export class StartQuizCommand implements IDiscordCommand {
   ): Promise<APIInteractionResponse> {
     try {
       const guildId = interaction.guild_id;
-
       if (!guildId) {
         return generateOptionMissingErrorResponse("guild_id");
       }
 
       const bankName = getOptionValue(interaction.data.options, "bankname");
-
       if (!bankName) {
         return generateOptionMissingErrorResponse("bankname");
       }
 
-      const mode = getOptionValue(interaction.data.options, "mode") as
-        | QuizAdvanceMode
-        | undefined;
+      const mode = getOptionValue(interaction.data.options, "mode");
+      const advanceMode = Object.values(QuizAdvanceMode).find((m) => m === mode);
+      const questionSelection = getOptionValue(interaction.data.options, "questions");
+      const round = getIntegerOptionValue(interaction.data.options, "round");
 
       const quizManager = await this.quizStateManager.getQuizManager(guildId);
-      return await quizManager.startQuiz(
+      return await quizManager.startQuiz({
         guildId,
-        interaction.channel.id,
+        channelId: interaction.channel.id,
         bankName,
-        mode,
-      );
+        advanceMode,
+        questionSelection,
+        round,
+      });
     } catch (error) {
       return generateErrorResponse(error as Error);
     }

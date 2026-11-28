@@ -8,11 +8,23 @@ import {
 vi.mock("@src/util/config", () => ({
   Config: {
     initialize: vi.fn().mockResolvedValue({}),
+    quizMasterAccess: {
+      // Owners count as quizmasters, as in QuizMasterAccess; tests override for role members.
+      isUserQuizMaster: vi.fn(async (_guildId: string, _userId: string, from: { isOwner?: boolean }) => from.isOwner === true),
+    },
   },
 }));
 
+import { Config } from "@src/util/config";
+
+const notQuizMaster = {
+  status: 403,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify("Only quizmasters can edit this server's quizzes"),
+};
+
 import {
-  validateAuthAndGuildOwnership,
+  validateAuthAndQuizMasterAccess,
   validateAuth,
   isErrorResponse,
   isValidationSuccess,
@@ -49,7 +61,7 @@ describe("Auth Helper", () => {
     setupMocks();
   });
 
-  describe("validateAuthAndGuildOwnership", () => {
+  describe("validateAuthAndQuizMasterAccess", () => {
     let mockHttpRequest: HttpRequest;
     let mockInvocationContext: InvocationContext;
 
@@ -60,7 +72,7 @@ describe("Auth Helper", () => {
     it("should return 401 if Authorization header is missing", async () => {
       mockHttpRequest = createMockHttpRequest({}, { guildId: "test-guild" });
 
-      const result = await validateAuthAndGuildOwnership(
+      const result = await validateAuthAndQuizMasterAccess(
         mockHttpRequest,
         mockInvocationContext,
       );
@@ -78,7 +90,7 @@ describe("Auth Helper", () => {
         { guildId: "test-guild" },
       );
 
-      const result = await validateAuthAndGuildOwnership(
+      const result = await validateAuthAndQuizMasterAccess(
         mockHttpRequest,
         mockInvocationContext,
       );
@@ -96,7 +108,7 @@ describe("Auth Helper", () => {
         {},
       );
 
-      const result = await validateAuthAndGuildOwnership(
+      const result = await validateAuthAndQuizMasterAccess(
         mockHttpRequest,
         mockInvocationContext,
       );
@@ -108,7 +120,36 @@ describe("Auth Helper", () => {
       });
     });
 
-    it("should return 403 if user does not own the guild", async () => {
+    it("should let a member of the quizmaster role in, without manage rights", async () => {
+      mockHttpRequest = createMockHttpRequest({ Authorization: "Bearer test-token" }, { guildId: "test-guild" });
+      mockFetch
+        .mockResolvedValueOnce({ ok: true, json: async () => [{ id: "test-guild", owner: false, permissions: "0" }] })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "test-user" }) });
+      vi.mocked(Config.quizMasterAccess.isUserQuizMaster).mockResolvedValueOnce(true);
+
+      const result = await validateAuthAndQuizMasterAccess(mockHttpRequest, mockInvocationContext);
+
+      expect(Config.quizMasterAccess.isUserQuizMaster).toHaveBeenCalledWith("test-guild", "test-user", {
+        isOwner: false,
+        permissions: "0",
+      });
+      expect(result).toEqual({ userId: "test-user", guildId: "test-guild", canManageGuild: false });
+    });
+
+    it("should report manage rights for a member with Manage Server", async () => {
+      mockHttpRequest = createMockHttpRequest({ Authorization: "Bearer test-token" }, { guildId: "test-guild" });
+      const manageGuild = (1n << 5n).toString();
+      mockFetch
+        .mockResolvedValueOnce({ ok: true, json: async () => [{ id: "test-guild", owner: false, permissions: manageGuild }] })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "test-user" }) });
+      vi.mocked(Config.quizMasterAccess.isUserQuizMaster).mockResolvedValueOnce(true);
+
+      const result = await validateAuthAndQuizMasterAccess(mockHttpRequest, mockInvocationContext);
+
+      expect(result).toEqual({ userId: "test-user", guildId: "test-guild", canManageGuild: true });
+    });
+
+    it("should return 403 if user is not a quizmaster", async () => {
       mockHttpRequest = createMockHttpRequest(
         { Authorization: "Bearer test-token" },
         { guildId: "test-guild" },
@@ -124,16 +165,12 @@ describe("Auth Helper", () => {
           json: async () => ({ id: "test-user" }),
         });
 
-      const result = await validateAuthAndGuildOwnership(
+      const result = await validateAuthAndQuizMasterAccess(
         mockHttpRequest,
         mockInvocationContext,
       );
 
-      expect(result).toEqual({
-        status: 403,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify("You do not own this guild"),
-      });
+      expect(result).toEqual(notQuizMaster);
     });
 
     it("should return 400 if user guilds response is not ok", async () => {
@@ -147,7 +184,7 @@ describe("Auth Helper", () => {
         statusText: "Forbidden",
       });
 
-      const result = await validateAuthAndGuildOwnership(
+      const result = await validateAuthAndQuizMasterAccess(
         mockHttpRequest,
         mockInvocationContext,
       );
@@ -175,7 +212,7 @@ describe("Auth Helper", () => {
           statusText: "Unauthorized",
         });
 
-      const result = await validateAuthAndGuildOwnership(
+      const result = await validateAuthAndQuizMasterAccess(
         mockHttpRequest,
         mockInvocationContext,
       );
@@ -203,16 +240,12 @@ describe("Auth Helper", () => {
           json: async () => ({ id: "test-user" }),
         });
 
-      const result = await validateAuthAndGuildOwnership(
+      const result = await validateAuthAndQuizMasterAccess(
         mockHttpRequest,
         mockInvocationContext,
       );
 
-      expect(result).toEqual({
-        status: 403,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify("You do not own this guild"),
-      });
+      expect(result).toEqual(notQuizMaster);
     });
 
     it("should return userId and guildId if user owns the guild", async () => {
@@ -231,12 +264,12 @@ describe("Auth Helper", () => {
           json: async () => ({ id: "test-user" }),
         });
 
-      const result = await validateAuthAndGuildOwnership(
+      const result = await validateAuthAndQuizMasterAccess(
         mockHttpRequest,
         mockInvocationContext,
       );
 
-      expect(result).toEqual({ userId: "test-user", guildId: "test-guild" });
+      expect(result).toEqual({ userId: "test-user", guildId: "test-guild", canManageGuild: true });
     });
 
     it("should return 401 if token validation fails", async () => {
@@ -247,7 +280,7 @@ describe("Auth Helper", () => {
 
       mockFetch.mockRejectedValue(new Error("Invalid token"));
 
-      const result = await validateAuthAndGuildOwnership(
+      const result = await validateAuthAndQuizMasterAccess(
         mockHttpRequest,
         mockInvocationContext,
       );

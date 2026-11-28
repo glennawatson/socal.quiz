@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuestionStorage } from "../../src/util/questionStorage.js";
-import { odata, TableClient, TableEntity } from "@azure/data-tables";
+import { odata, TableClient, TableEntity, TableTransaction } from "@azure/data-tables";
 import { QuestionBank } from "../../src/questionBank.interfaces.js";
 import { fileTypeFromBuffer } from "file-type";
 import { BlobServiceClient } from "@azure/storage-blob";
@@ -225,7 +225,43 @@ describe("QuestionStorage", () => {
       const questionBank = await questionStorage.getQuestionBank("guild1", "bank1");
 
       expect(tableClientMock.getEntity).toHaveBeenCalledWith("guild1", "bank1");
-      expect(questionBank).toEqual(mockQuestionBank);
+      expect(questionBank).toEqual({
+        guildId: "guild1",
+        name: "bank1",
+        questions: mockQuestionBank.questions,
+      });
+    });
+
+    it("should read questions stored as JSON columns", async () => {
+      const questions = [
+        {
+          questionId: "q1",
+          question: "What is 2+2?",
+          answers: [{ answerId: "1", answer: "4" }],
+          correctAnswerId: "1",
+          questionShowTimeMs: 20000,
+        },
+      ];
+      const json = JSON.stringify(questions);
+      tableClientMock.getEntity.mockResolvedValue({
+        partitionKey: "guild1",
+        rowKey: "bank1",
+        guildId: "guild1",
+        name: "bank1",
+        questionsJson0: json.slice(0, 10),
+        questionsJson1: json.slice(10),
+        questionsJsonParts: 2,
+      });
+
+      const questionBank = await questionStorage.getQuestionBank("guild1", "bank1");
+
+      expect(questionBank.questions).toEqual(questions);
+    });
+
+    it("should return no questions for a bank row without any", async () => {
+      tableClientMock.getEntity.mockResolvedValue({ partitionKey: "g", rowKey: "b", guildId: "g", name: "b" });
+
+      expect((await questionStorage.getQuestionBank("g", "b")).questions).toEqual([]);
     });
   });
 
@@ -251,6 +287,18 @@ describe("QuestionStorage", () => {
       await questionStorage.upsertQuestionBank(questionBank);
 
       expect(tableClientMock.submitTransaction).toHaveBeenCalled();
+      const transaction = vi.mocked(TableTransaction).mock.instances.at(-1) as any;
+      expect(transaction.upsertEntity).toHaveBeenCalledWith(
+        {
+          partitionKey: "guild1",
+          rowKey: "bank1",
+          guildId: "guild1",
+          name: "bank1",
+          questionsJson0: JSON.stringify(questionBank.questions),
+          questionsJsonParts: 1,
+        },
+        "Replace",
+      );
     });
   });
 

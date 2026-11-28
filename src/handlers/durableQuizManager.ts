@@ -3,13 +3,11 @@ import type { IQuestionStorage } from "../util/IQuestionStorage.interfaces.js";
 import { DurableClient } from "durable-functions";
 import type { QuizState } from "./quizState.interfaces.js";
 import { QuizManagerBase } from "./quizManagerBase.js";
-import {
-  type APIInteractionResponse,
-  InteractionResponseType,
-} from "discord-api-types/v10";
+import type { APIInteractionResponse } from "discord-api-types/v10";
 import { createEphemeralResponse } from "../util/interactionHelpers.js";
 import type { AnswerEvent } from "./answerEvent.interfaces.js";
 import type { GuildQuizConfigStorage } from "../util/guildQuizConfigStorage.js";
+import { QuizEvent } from "./quizEvents.js";
 
 /**
  * Generates an instance ID based on guild and channel IDs.
@@ -78,23 +76,14 @@ export class DurableQuizManager extends QuizManagerBase {
 
     try {
       const answerEventData: AnswerEvent = { userId, selectedAnswerId };
-      await this.durableClient.raiseEvent(
-        instanceId,
-        "answerQuestion",
-        answerEventData,
-        {},
-      );
+      await this.durableClient.raiseEvent(instanceId, QuizEvent.Answer, answerEventData, {});
     } catch (error) {
-      // Optionally log the error, but return an empty response
       console.error(`Error submitting answer: ${String(error)}`);
-      return createEphemeralResponse(
-        `There was a error submitting your answer.`,
-      );
+      return createEphemeralResponse("There was an error submitting your answer.");
     }
 
-    return {
-      type: InteractionResponseType.DeferredMessageUpdate,
-    };
+    // Only the player sees this, so nobody else can tell what they picked. Only the first answer counts.
+    return createEphemeralResponse("Your answer is locked in. Your first answer to each question is the one that counts.");
   }
 
   /**
@@ -114,7 +103,7 @@ export class DurableQuizManager extends QuizManagerBase {
     }
 
     try {
-      await this.durableClient.raiseEvent(instanceId, "cancelQuiz", {});
+      await this.durableClient.raiseEvent(instanceId, QuizEvent.Cancel, {});
     } catch (error) {
       await this.durableClient.terminate(instanceId, "Quiz stopped");
       // Log the error or handle it as necessary
@@ -144,27 +133,42 @@ export class DurableQuizManager extends QuizManagerBase {
   }
 
   /**
-   * Advances to the next question by raising both "skipQuestion" and "advanceQuestion" events.
-   *
-   * The orchestrator only listens for the relevant event at each phase
-   * (skipQuestion during question display, advanceQuestion during summary wait).
+   * Raises the "nextQuestion" event: it closes the current question, or ends the pause between questions or rounds.
    *
    * @param guildId - The ID of the guild.
    * @param channelId - The ID of the channel.
-   * @returns A promise that resolves when the events are raised.
+   * @returns A promise that resolves when the event is raised.
    */
-  public async nextQuizQuestion(
-    guildId: string,
-    channelId: string,
-  ): Promise<void> {
+  public async nextQuizQuestion(guildId: string, channelId: string): Promise<void> {
+    await this.raise(guildId, channelId, QuizEvent.NextQuestion);
+  }
+
+  /**
+   * Raises the "skipRound" event, which ends the current round and shows its results.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @returns A promise that resolves when the event is raised.
+   */
+  public async skipRound(guildId: string, channelId: string): Promise<void> {
+    await this.raise(guildId, channelId, QuizEvent.SkipRound);
+  }
+
+  /**
+   * Raises an event on the channel's quiz orchestration.
+   *
+   * @param guildId - The ID of the guild.
+   * @param channelId - The ID of the channel.
+   * @param eventName - The event to raise.
+   * @returns A promise that resolves when the event is raised.
+   */
+  private async raise(guildId: string, channelId: string, eventName: QuizEvent): Promise<void> {
     const instanceId = generateInstanceId(guildId, channelId);
     if (!instanceId) {
       console.error("could not find a valid guild or channel id");
       return;
     }
-    // Raise both events — the orchestrator only listens for the relevant one
-    // at each phase (skipQuestion during question, advanceQuestion during summary wait)
-    await this.durableClient.raiseEvent(instanceId, "skipQuestion", {}, {});
-    await this.durableClient.raiseEvent(instanceId, "advanceQuestion", {}, {});
+
+    await this.durableClient.raiseEvent(instanceId, eventName, {}, {});
   }
 }

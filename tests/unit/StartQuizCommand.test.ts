@@ -52,13 +52,47 @@ describe("StartQuizCommand", () => {
 
       const response = await startQuizCommand.execute(interaction);
 
-      expect(quizManagerMock.startQuiz).toHaveBeenCalledWith(
-        "123",
-        "channel-id",
-        "sampleBank",
-        undefined,
-      );
+      expect(quizManagerMock.startQuiz).toHaveBeenCalledWith({
+        guildId: "123",
+        channelId: "channel-id",
+        bankName: "sampleBank",
+        advanceMode: undefined,
+        questionSelection: undefined,
+        round: undefined,
+      });
       expect(response).toEqual(createEphemeralResponse("Quiz started"));
+    });
+
+    it("should pass the mode, question selection and round to the quiz", async () => {
+      const quizManagerMock = {
+        startQuiz: vi.fn().mockResolvedValue(createEphemeralResponse("Quiz started")),
+      };
+      quizFactoryManager.getQuizManager = vi.fn().mockResolvedValue(quizManagerMock);
+      const interaction = generateBankOptions("123", "sampleBank");
+      interaction.data.options!.push(
+        { name: "mode", type: ApplicationCommandOptionType.String, value: "manual" },
+        { name: "questions", type: ApplicationCommandOptionType.String, value: "1-3" },
+        { name: "round", type: ApplicationCommandOptionType.Integer, value: 2 },
+      );
+
+      await startQuizCommand.execute(interaction);
+
+      expect(quizManagerMock.startQuiz).toHaveBeenCalledWith(
+        expect.objectContaining({ advanceMode: "manual", questionSelection: "1-3", round: 2 }),
+      );
+    });
+
+    it("should ignore an unknown mode", async () => {
+      const quizManagerMock = {
+        startQuiz: vi.fn().mockResolvedValue(createEphemeralResponse("Quiz started")),
+      };
+      quizFactoryManager.getQuizManager = vi.fn().mockResolvedValue(quizManagerMock);
+      const interaction = generateBankOptions("123", "sampleBank");
+      interaction.data.options!.push({ name: "mode", type: ApplicationCommandOptionType.String, value: "fast" });
+
+      await startQuizCommand.execute(interaction);
+
+      expect(quizManagerMock.startQuiz).toHaveBeenCalledWith(expect.objectContaining({ advanceMode: undefined }));
     });
 
     it("should return an error if the guild id or bank name is missing", async () => {

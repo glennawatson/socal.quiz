@@ -6,7 +6,6 @@ import {
 import {
   type APIChatInputApplicationCommandInteraction,
   type APIInteractionResponse,
-  PermissionFlagsBits,
 } from "discord-api-types/v10";
 import {
   createEphemeralResponse,
@@ -33,8 +32,7 @@ export class NextQuestionCommand implements IDiscordCommand {
   public data(): SlashCommandOptionsOnlyBuilder {
     return new SlashCommandBuilder()
       .setName(this.name)
-      .setDescription("Show the next quiz question")
-      .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
+      .setDescription("Close the current question, or move on to the next question or round");
   }
 
   public name = "next_question";

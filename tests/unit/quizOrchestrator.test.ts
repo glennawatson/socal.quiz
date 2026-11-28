@@ -1,17 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { QuizState } from "../../src/handlers/quizState.interfaces.js";
+import type { QuizRound, QuizState } from "../../src/handlers/quizState.interfaces.js";
 import type { Question } from "../../src/question.interfaces.js";
 import { QuizAdvanceMode } from "../../src/quizConfig.interfaces.js";
+import { QuizEvent } from "../../src/handlers/quizEvents.js";
 
-// Mock durable-functions
 vi.mock("durable-functions", () => ({
-  default: {
-    app: {
-      orchestration: vi.fn(),
-      activity: vi.fn(),
-    },
-    getClient: vi.fn(),
-  },
   app: {
     orchestration: vi.fn(),
     activity: vi.fn(),
@@ -19,15 +12,15 @@ vi.mock("durable-functions", () => ({
   getClient: vi.fn(),
 }));
 
-// Mock quizStateManager
 vi.mock("../../src/handlers/quizStateManager.js", () => ({
   postQuestion: vi.fn(),
   sendQuestionSummary: vi.fn(),
-  showScores: vi.fn(),
   postInterQuestionMessage: vi.fn(),
+  postRoundStart: vi.fn(),
+  showRoundResults: vi.fn(),
+  showFinalResults: vi.fn(),
 }));
 
-// Mock config
 vi.mock("../../src/util/config.js", () => ({
   Config: {
     initialize: vi.fn(),
@@ -39,43 +32,63 @@ vi.mock("../../src/util/config.js", () => ({
 import {
   QuizOrchestrator,
   PostQuestion,
+  PostRoundStart,
   SendQuestionSummary,
   PostInterQuestionMessage,
-  ShowScores,
+  ShowRoundResults,
+  ShowFinalResults,
 } from "../../src/functions/QuizOrchestrator.js";
-
 import {
   postQuestion,
+  postRoundStart,
   sendQuestionSummary,
-  showScores,
   postInterQuestionMessage,
+  showRoundResults,
+  showFinalResults,
 } from "../../src/handlers/quizStateManager.js";
-
 import { Config } from "../../src/util/config.js";
-import * as df from "durable-functions";
+
+/** A fake durable task. The orchestrator only reads `isCompleted`, `result` and `cancel`. */
+interface FakeTask {
+  kind: "timer" | "event" | "activity" | "any";
+  name?: string;
+  input?: unknown;
+  fireAt?: Date;
+  tasks?: FakeTask[];
+  isCompleted: boolean;
+  result?: unknown;
+  cancel?: ReturnType<typeof vi.fn>;
+}
+
+/** What wins the next race: the race's timer, or an external event with an optional payload. */
+type Step = "timer" | { event: string; result?: unknown };
+
+const startTime = new Date("2024-01-01T00:00:00Z");
 
 function createQuestion(id: string, timeMs = 10000): Question {
   return {
     questionId: id,
     question: `Question ${id}?`,
     answers: [
-      { answerId: "a1", answer: "Answer 1" },
-      { answerId: "a2", answer: "Answer 2" },
+      { answerId: `${id}-a1`, answer: "Answer 1" },
+      { answerId: `${id}-a2`, answer: "Answer 2" },
     ],
-    correctAnswerId: "a1",
+    correctAnswerId: `${id}-a1`,
     questionShowTimeMs: timeMs,
   };
 }
 
-function createQuizState(overrides: Partial<QuizState> = {}): QuizState {
+function createQuizState(rounds: QuizRound[], overrides: Partial<QuizState> = {}): QuizState {
   return {
-    questionBank: [createQuestion("q1")],
-    activeUsers: new Map(),
-    correctUsersForQuestion: new Set(),
-    answeredUsersForQuestion: new Set(),
-    channelId: "channel1",
     guildId: "guild1",
+    channelId: "channel1",
+    rounds,
+    roundIndex: 0,
     currentQuestionId: undefined,
+    roundScores: {},
+    totalScores: {},
+    answeredUsersForQuestion: [],
+    correctUsersForQuestion: [],
     advanceMode: QuizAdvanceMode.Auto,
     summaryDurationMs: 5000,
     interQuestionMessages: [],
@@ -83,50 +96,90 @@ function createQuizState(overrides: Partial<QuizState> = {}): QuizState {
   };
 }
 
-// Helper to create a mock orchestration context
-function createMockContext(quiz: QuizState) {
-  const timerObj = { _type: "timer" };
-  const skipObj = { _type: "skipQuestion" };
-  const cancelObj = { _type: "cancelQuiz" };
-  const answerObj = { _type: "answerQuestion", result: undefined as unknown };
-  const advanceObj = { _type: "advanceQuestion" };
-  const cancelDuringWaitObj = { _type: "cancelDuringWait" };
-  const summaryTimerObj = { _type: "summaryTimer" };
-  const summaryEventObj = { _type: "summaryEvent" };
+const answer = (question: string, userId: string, correct: boolean): Step => ({
+  event: QuizEvent.Answer,
+  result: { userId, selectedAnswerId: `${question}-${correct ? "a1" : "a2"}` },
+});
+const next: Step = { event: QuizEvent.NextQuestion };
+const skipRound: Step = { event: QuizEvent.SkipRound };
+const cancel: Step = { event: QuizEvent.Cancel };
 
+/**
+ * Plays the orchestrator against a fake durable context. Every race is decided by the next step,
+ * and every activity call is recorded with a copy of its input as it was at the time.
+ */
+function run(quiz: QuizState, steps: Step[]) {
+  const timers: FakeTask[] = [];
+  const events: FakeTask[] = [];
+  const races: FakeTask[][] = [];
   const context = {
     df: {
       getInput: () => quiz,
-      callActivity: vi.fn((name: string, input: unknown) => ({
-        _type: "activity",
+      currentUtcDateTime: startTime,
+      callActivity: (name: string, input: unknown): FakeTask => ({
+        kind: "activity",
         name,
-        input,
-      })),
-      currentUtcDateTime: new Date("2024-01-01T00:00:00Z"),
-      createTimer: vi.fn(() => timerObj),
-      waitForExternalEvent: vi.fn((eventName: string) => {
-        if (eventName === "skipQuestion") return skipObj;
-        if (eventName === "cancelQuiz") {
-          // Return different objects for different cancel waits
-          return { _type: "cancelQuiz" };
-        }
-        if (eventName === "answerQuestion") return answerObj;
-        if (eventName === "advanceQuestion") return advanceObj;
-        return { _type: eventName };
+        input: structuredClone(input),
+        isCompleted: false,
       }),
+      createTimer: (fireAt: Date): FakeTask => {
+        const timer: FakeTask = { kind: "timer", fireAt, isCompleted: false, cancel: vi.fn() };
+        timers.push(timer);
+        return timer;
+      },
+      waitForExternalEvent: (name: string): FakeTask => {
+        const event: FakeTask = { kind: "event", name, isCompleted: false };
+        events.push(event);
+        return event;
+      },
       Task: {
-        any: vi.fn((tasks: unknown[]) => tasks),
+        any: (tasks: FakeTask[]): FakeTask => ({ kind: "any", tasks, isCompleted: false }),
       },
     },
   };
 
+  const activities: { name: string; input: any }[] = [];
+  const queue = [...steps];
+  const gen = QuizOrchestrator(context as never);
+  let state = gen.next();
+  while (!state.done) {
+    const value = state.value as FakeTask;
+    if (value.kind === "activity") {
+      activities.push({ name: value.name!, input: value.input });
+      state = gen.next(undefined);
+      continue;
+    }
+
+    const tasks = value.tasks!;
+    races.push(tasks);
+    const step = queue.shift();
+    if (!step) {
+      throw new Error(`No step left for a race between ${tasks.map((t) => t.name ?? t.kind).join(", ")}`);
+    }
+
+    const winner =
+      step === "timer"
+        ? tasks.find((t) => t.kind === "timer")
+        : tasks.find((t) => t.kind === "event" && t.name === step.event);
+    if (!winner) {
+      throw new Error(`Step ${JSON.stringify(step)} is not in the race`);
+    }
+
+    winner.isCompleted = true;
+    if (step !== "timer") {
+      winner.result = step.result;
+    }
+    state = gen.next(winner);
+  }
+
   return {
-    context,
-    timerObj,
-    skipObj,
-    cancelObj,
-    answerObj,
-    advanceObj,
+    activities,
+    names: activities.map((a) => a.name),
+    timers,
+    events,
+    races,
+    remaining: queue,
+    last: (name: string) => activities.filter((a) => a.name === name).at(-1)?.input,
   };
 }
 
@@ -135,491 +188,283 @@ describe("QuizOrchestrator", () => {
     vi.clearAllMocks();
   });
 
-  describe("orchestrator generator", () => {
-    it("should run through a single question in auto mode and show scores", () => {
-      const quiz = createQuizState();
-      const { context, timerObj } = createMockContext(quiz);
+  describe("game flow", () => {
+    it("plays a single question round and finishes with the final results", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]);
 
-      const gen = QuizOrchestrator(context as any);
+      const result = run(quiz, ["timer"]);
 
-      // 1. callActivity("PostQuestion", quiz)
-      let result = gen.next();
-      expect(result.value).toEqual(
-        expect.objectContaining({ _type: "activity", name: "PostQuestion" }),
+      expect(result.names).toEqual([
+        "PostRoundStart",
+        "PostQuestion",
+        "SendQuestionSummary",
+        "ShowRoundResults",
+        "ShowFinalResults",
+      ]);
+      expect(result.remaining).toEqual([]);
+    });
+
+    it("times each question by the round's question time, falling back to the question's own", () => {
+      const quiz = createQuizState([
+        { name: "Timed", questionTimeMs: 3000, questions: [createQuestion("q1", 10000)] },
+        { name: "Own time", questions: [createQuestion("q2", 7000)] },
+      ]);
+
+      const result = run(quiz, ["timer", "timer", "timer"]);
+
+      const fireTimes = result.timers.map((t) => t.fireAt!.getTime() - startTime.getTime());
+      // Question 1, the pause after round 1, question 2.
+      expect(fireTimes).toEqual([3000, 5000, 7000]);
+    });
+
+    it("scores one point for each user's first correct answer and ignores repeats", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]);
+
+      const result = run(quiz, [
+        answer("q1", "user1", true),
+        answer("q1", "user2", false),
+        answer("q1", "user1", false),
+        "timer",
+      ]);
+
+      const summary = result.last("SendQuestionSummary");
+      expect(summary.answeredUsersForQuestion).toEqual(["user1", "user2"]);
+      expect(summary.correctUsersForQuestion).toEqual(["user1"]);
+      expect(result.last("ShowRoundResults").roundScores).toEqual({ user1: 1, user2: 0 });
+      expect(result.last("ShowFinalResults").totalScores).toEqual({ user1: 1, user2: 0 });
+    });
+
+    it("ignores an answer for a different question", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]);
+
+      const result = run(quiz, [answer("other", "user1", true), "timer"]);
+
+      expect(result.last("ShowFinalResults").totalScores).toEqual({});
+    });
+
+    it("ignores an event that is not an answer", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]);
+
+      const result = run(quiz, [{ event: QuizEvent.Answer, result: "garbage" }, "timer"]);
+
+      expect(result.last("ShowFinalResults").totalScores).toEqual({});
+    });
+
+    it("adds each round's scores to the game totals and resets the round scores", () => {
+      const quiz = createQuizState([
+        { name: "Round A", questions: [createQuestion("q1")] },
+        { name: "Round B", questions: [createQuestion("q2")] },
+      ]);
+
+      const result = run(quiz, [
+        answer("q1", "user1", true),
+        "timer",
+        "timer",
+        answer("q2", "user2", true),
+        answer("q2", "user1", true),
+        "timer",
+      ]);
+
+      const roundResults = result.activities.filter((a) => a.name === "ShowRoundResults").map((a) => a.input);
+      expect(roundResults[0].roundIndex).toBe(0);
+      expect(roundResults[0].roundScores).toEqual({ user1: 1 });
+      expect(roundResults[0].totalScores).toEqual({ user1: 1 });
+      expect(roundResults[1].roundIndex).toBe(1);
+      expect(roundResults[1].roundScores).toEqual({ user2: 1, user1: 1 });
+      expect(roundResults[1].totalScores).toEqual({ user1: 2, user2: 1 });
+      expect(result.names.filter((n) => n === "PostRoundStart")).toHaveLength(2);
+    });
+
+    it("skips empty rounds and questions without text", () => {
+      const blank = { ...createQuestion("blank"), question: "" };
+      const quiz = createQuizState([
+        { name: "Empty", questions: [] },
+        { name: "Bank", questions: [blank, createQuestion("q1")] },
+      ]);
+
+      const result = run(quiz, ["timer"]);
+
+      expect(result.names.filter((n) => n === "PostQuestion")).toHaveLength(1);
+      expect(result.last("PostQuestion").currentQuestionId).toBe("q1");
+      expect(result.last("PostRoundStart").roundIndex).toBe(1);
+    });
+
+    it("posts inter-question messages between questions, cycling through them", () => {
+      const quiz = createQuizState(
+        [{ name: "Bank", questions: [createQuestion("q1"), createQuestion("q2"), createQuestion("q3")] }],
+        {
+          interQuestionMessages: [
+            { messageId: "m1", content: "One" },
+            { messageId: "m2", content: "Two" },
+          ],
+        },
       );
 
-      // 2. Task.any([timer, skipQuestion, cancelQuiz, answerQuestion])
-      // We need to yield the tasks array; the generator expects to get back the "winner"
-      result = gen.next(); // yields context.df.Task.any(...)
-      // Return the timer as the winner
-      result = gen.next(timerObj);
-
-      // 3. After timer, callActivity("SendQuestionSummary", ...)
-      expect(result.value).toEqual(
-        expect.objectContaining({ _type: "activity", name: "SendQuestionSummary" }),
-      );
-
-      // 4. Resume from SendQuestionSummary - no inter-question messages
-      // In auto mode, waits for summary timer or cancel
-      result = gen.next();
-
-      // 5. Task.any for summary wait
-      // Return summary timer as the winner (not cancel)
-      const summaryTimer = context.df.createTimer.mock.results.at(-1)?.value;
-      result = gen.next(summaryTimer);
-
-      // 6. After the loop, callActivity("ShowScores", quiz)
-      expect(result.value).toEqual(
-        expect.objectContaining({ _type: "activity", name: "ShowScores" }),
-      );
-
-      // 7. Done
-      result = gen.next();
-      expect(result.done).toBe(true);
-    });
-
-    it("should handle cancel during question wait", () => {
-      const quiz = createQuizState();
-      const { context } = createMockContext(quiz);
-
-      const gen = QuizOrchestrator(context as any);
-
-      // PostQuestion
-      gen.next();
-      // Task.any
-      gen.next();
-
-      // Return cancelEvent as winner
-      const cancelEvent = context.df.waitForExternalEvent.mock.results.find(
-        (r: any) => r.value._type === "cancelQuiz",
-      )!.value;
-      const result = gen.next(cancelEvent);
-      expect(result.done).toBe(true);
-      expect(result.value).toBeUndefined();
-    });
-
-    it("should handle skip question", () => {
-      const quiz = createQuizState({
-        questionBank: [createQuestion("q1"), createQuestion("q2")],
-      });
-      const { context, skipObj, timerObj } = createMockContext(quiz);
-
-      const gen = QuizOrchestrator(context as any);
-
-      // Q1: PostQuestion
-      gen.next();
-      // Q1: Task.any
-      gen.next();
-      // Return skipQuestion as winner - should skip to next question
-      let result = gen.next(skipObj);
-
-      // SendQuestionSummary for Q1
-      expect(result.value).toEqual(
-        expect.objectContaining({ _type: "activity", name: "SendQuestionSummary" }),
-      );
-
-      // Resume - skip bypasses inter-question messages and summary wait
-      result = gen.next();
-
-      // Q2: PostQuestion
-      expect(result.value).toEqual(
-        expect.objectContaining({ _type: "activity", name: "PostQuestion" }),
-      );
-    });
-
-    it("should handle answer events", () => {
-      const quiz = createQuizState();
-      const { context, timerObj } = createMockContext(quiz);
-
-      const gen = QuizOrchestrator(context as any);
-
-      // PostQuestion
-      gen.next();
-      // Task.any
-      gen.next();
-
-      // Simulate answer event: set the result on the answer object
-      const answerEvent =
-        context.df.waitForExternalEvent.mock.results.find(
-          (r: any) => r.value._type === "answerQuestion",
-        )!.value;
-      answerEvent.result = { userId: "user1", selectedAnswerId: "a1" };
-
-      // Return answer event as winner
-      let result = gen.next(answerEvent);
-
-      // The generator loops back to Task.any, so result.value is the next Task.any call
-      // Now return the timer to end the question
-      result = gen.next(timerObj);
-
-      // Should have recorded the answer
-      expect(quiz.answeredUsersForQuestion.has("user1")).toBe(true);
-      expect(quiz.correctUsersForQuestion.has("user1")).toBe(true);
-      expect(quiz.activeUsers.get("user1")).toBe(1);
-    });
-
-    it("should handle incorrect answer events", () => {
-      const quiz = createQuizState();
-      const { context, timerObj } = createMockContext(quiz);
-
-      const gen = QuizOrchestrator(context as any);
-
-      gen.next(); // PostQuestion
-      gen.next(); // Task.any
-
-      const answerEvent =
-        context.df.waitForExternalEvent.mock.results.find(
-          (r: any) => r.value._type === "answerQuestion",
-        )!.value;
-      answerEvent.result = { userId: "user1", selectedAnswerId: "a2" }; // wrong answer
-
-      gen.next(answerEvent);
-      gen.next(timerObj);
-
-      expect(quiz.answeredUsersForQuestion.has("user1")).toBe(true);
-      expect(quiz.correctUsersForQuestion.has("user1")).toBe(false);
-      expect(quiz.activeUsers.get("user1")).toBe(0);
-    });
-
-    it("should skip duplicate answers from the same user", () => {
-      const quiz = createQuizState();
-      const { context, timerObj } = createMockContext(quiz);
-
-      const gen = QuizOrchestrator(context as any);
-
-      gen.next(); // PostQuestion
-      gen.next(); // Task.any
-
-      const answerEvent =
-        context.df.waitForExternalEvent.mock.results.find(
-          (r: any) => r.value._type === "answerQuestion",
-        )!.value;
-      answerEvent.result = { userId: "user1", selectedAnswerId: "a1" };
-
-      // First answer
-      gen.next(answerEvent);
-
-      // Second answer from same user - create new answer event object
-      const answerEvent2 = { _type: "answerQuestion", result: { userId: "user1", selectedAnswerId: "a2" } };
-      gen.next(answerEvent2);
-
-      // End question
-      gen.next(timerObj);
-
-      // Score should be 1, not changed by duplicate
-      expect(quiz.activeUsers.get("user1")).toBe(1);
-    });
-
-    it("should skip invalid answer events", () => {
-      const quiz = createQuizState();
-      const { context, timerObj } = createMockContext(quiz);
-
-      const gen = QuizOrchestrator(context as any);
-
-      gen.next(); // PostQuestion
-      gen.next(); // Task.any
-
-      const answerEvent =
-        context.df.waitForExternalEvent.mock.results.find(
-          (r: any) => r.value._type === "answerQuestion",
-        )!.value;
-      answerEvent.result = "not-valid"; // invalid answer event
-
-      gen.next(answerEvent);
-      gen.next(timerObj);
-
-      expect(quiz.answeredUsersForQuestion.size).toBe(0);
-    });
-
-    it("should skip questions with empty question text", () => {
-      const emptyQuestion: Question = {
-        questionId: "q0",
-        question: "",
-        answers: [],
-        correctAnswerId: "",
-        questionShowTimeMs: 10000,
-      };
-      const quiz = createQuizState({
-        questionBank: [emptyQuestion, createQuestion("q1")],
-      });
-      const { context, timerObj } = createMockContext(quiz);
-
-      const gen = QuizOrchestrator(context as any);
-
-      // Should skip the first empty question and go to q1
-      const result = gen.next();
-      expect(result.value).toEqual(
-        expect.objectContaining({ _type: "activity", name: "PostQuestion" }),
-      );
-      expect(quiz.currentQuestionId).toBe("q1");
-    });
-
-    it("should post inter-question messages when configured", () => {
-      const quiz = createQuizState({
-        interQuestionMessages: [
-          { messageId: "m1", content: "Did you know?", imageUrl: "http://img.png" },
-        ],
-        questionBank: [createQuestion("q1"), createQuestion("q2")],
-      });
-      const { context, timerObj } = createMockContext(quiz);
-
-      const gen = QuizOrchestrator(context as any);
-
-      // Q1: PostQuestion
-      gen.next();
-      // Task.any
-      gen.next();
-      // Timer expires
-      let result = gen.next(timerObj);
-
-      // SendQuestionSummary
-      expect(result.value).toEqual(
-        expect.objectContaining({ name: "SendQuestionSummary" }),
-      );
-
-      result = gen.next();
-
-      // PostInterQuestionMessage
-      expect(result.value).toEqual(
-        expect.objectContaining({ name: "PostInterQuestionMessage" }),
-      );
-    });
-
-    it("should handle manual advance mode", () => {
-      const quiz = createQuizState({
-        advanceMode: QuizAdvanceMode.Manual,
-        questionBank: [createQuestion("q1"), createQuestion("q2")],
-      });
-      const { context, timerObj, advanceObj } = createMockContext(quiz);
-
-      const gen = QuizOrchestrator(context as any);
-
-      // Q1: PostQuestion
-      gen.next();
-      // Task.any
-      gen.next();
-      // Timer expires
-      gen.next(timerObj);
-      // SendQuestionSummary
-      let result = gen.next();
-
-      // In manual mode, waits for advanceQuestion or cancelQuiz
-      // Task.any([advanceEvent, cancelDuringWait])
-      // Return advanceEvent as winner
-      result = gen.next(advanceObj);
-
-      // Q2: PostQuestion
-      expect(result.value).toEqual(
-        expect.objectContaining({ name: "PostQuestion" }),
-      );
-    });
-
-    it("should handle cancel during manual advance wait", () => {
-      const quiz = createQuizState({
-        advanceMode: QuizAdvanceMode.Manual,
-      });
-      const { context, timerObj } = createMockContext(quiz);
-
-      const gen = QuizOrchestrator(context as any);
-
-      // Q1: PostQuestion
-      gen.next();
-      // Task.any
-      gen.next();
-      // Timer expires
-      gen.next(timerObj);
-      // SendQuestionSummary
-      gen.next();
-
-      // Return cancel as winner during manual advance wait
-      const cancelDuringWait = context.df.waitForExternalEvent.mock.results.filter(
-        (r: any) => r.value._type === "cancelQuiz",
-      ).at(-1)!.value;
-      const result = gen.next(cancelDuringWait);
-
-      expect(result.done).toBe(true);
-    });
-
-    it("should handle cancel during auto summary wait", () => {
-      const quiz = createQuizState({
-        advanceMode: QuizAdvanceMode.Auto,
-        questionBank: [createQuestion("q1"), createQuestion("q2")],
-      });
-      const { context, timerObj } = createMockContext(quiz);
-
-      const gen = QuizOrchestrator(context as any);
-
-      // Q1: PostQuestion
-      gen.next();
-      // Task.any
-      gen.next();
-      // Timer expires
-      gen.next(timerObj);
-      // SendQuestionSummary
-      gen.next();
-
-      // Task.any([summaryTimer, summaryEvent])
-      // Return summary cancel event as winner
-      const summaryEvent = context.df.waitForExternalEvent.mock.results.filter(
-        (r: any) => r.value._type === "cancelQuiz",
-      ).at(-1)!.value;
-      const result = gen.next(summaryEvent);
-
-      expect(result.done).toBe(true);
-    });
-
-    it("should handle empty question bank", () => {
-      const quiz = createQuizState({ questionBank: [] });
-      const { context } = createMockContext(quiz);
-
-      const gen = QuizOrchestrator(context as any);
-
-      // Should immediately call ShowScores
-      const result = gen.next();
-      expect(result.value).toEqual(
-        expect.objectContaining({ name: "ShowScores" }),
-      );
-    });
-
-    it("should clear answered/correct sets between questions", () => {
-      const quiz = createQuizState({
-        questionBank: [createQuestion("q1"), createQuestion("q2")],
-      });
-      const { context, timerObj } = createMockContext(quiz);
-
-      const gen = QuizOrchestrator(context as any);
-
-      // Q1: PostQuestion
-      gen.next();
-      // Task.any
-      gen.next();
-
-      // Answer q1
-      const answerEvent =
-        context.df.waitForExternalEvent.mock.results.find(
-          (r: any) => r.value._type === "answerQuestion",
-        )!.value;
-      answerEvent.result = { userId: "user1", selectedAnswerId: "a1" };
-      gen.next(answerEvent);
-
-      // Timer
-      gen.next(timerObj);
-
-      // After SendQuestionSummary, sets should be cleared
-      gen.next();
-
-      expect(quiz.correctUsersForQuestion.size).toBe(0);
-      expect(quiz.answeredUsersForQuestion.size).toBe(0);
+      const result = run(quiz, ["timer", "timer", "timer", "timer", "timer"]);
+
+      const messages = result.activities.filter((a) => a.name === "PostInterQuestionMessage");
+      expect(messages.map((m) => m.input.message.messageId)).toEqual(["m1", "m2"]);
+      expect(messages[0]!.input.channelId).toBe("channel1");
     });
   });
 
-  describe("Activity handlers", () => {
-    let mockInvocationContext: any;
+  describe("quizmaster controls", () => {
+    it("stops without results when cancelled during a question, and cancels the question timer", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1")] }]);
 
-    beforeEach(() => {
-      vi.clearAllMocks();
-      mockInvocationContext = {
-        invocationId: "test-invocation-id",
-      };
-      vi.mocked(df.getClient).mockReturnValue({} as any);
-      vi.mocked(Config.initialize).mockResolvedValue({} as any);
+      const result = run(quiz, [cancel]);
+
+      expect(result.names).toEqual(["PostRoundStart", "PostQuestion"]);
+      expect(result.timers[0]!.cancel).toHaveBeenCalled();
     });
 
-    describe("PostQuestion", () => {
-      it("should post a question successfully", async () => {
-        const question = createQuestion("q1");
-        const quiz = createQuizState({
-          questionBank: [question],
-          currentQuestionId: "q1",
-        });
+    it("closes the question early on next and still reveals the answer", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1"), createQuestion("q2")] }]);
 
-        await PostQuestion(quiz, mockInvocationContext);
+      const result = run(quiz, [next, "timer", "timer"]);
 
-        expect(df.getClient).toHaveBeenCalledWith(mockInvocationContext);
-        expect(Config.initialize).toHaveBeenCalled();
-        expect(postQuestion).toHaveBeenCalledWith(
-          Config.rest,
-          Config.imageStorage,
-          "channel1",
-          "test-invocation-id",
-          question,
-        );
-      });
-
-      it("should log error when question not found", async () => {
-        const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-        const quiz = createQuizState({
-          questionBank: [createQuestion("q1")],
-          currentQuestionId: "nonexistent",
-        });
-
-        await PostQuestion(quiz, mockInvocationContext);
-
-        expect(consoleSpy).toHaveBeenCalledWith(
-          expect.stringContaining("Question not found"),
-        );
-        expect(postQuestion).not.toHaveBeenCalled();
-        consoleSpy.mockRestore();
-      });
+      expect(result.names.filter((n) => n === "SendQuestionSummary")).toHaveLength(2);
+      expect(result.timers[0]!.cancel).toHaveBeenCalled();
     });
 
-    describe("SendQuestionSummary", () => {
-      it("should send question summary successfully", async () => {
-        const question = createQuestion("q1");
-        const quiz = createQuizState({
-          questionBank: [question],
-          currentQuestionId: "q1",
-        });
+    it("ends the round on skip_round during a question and moves to the next round", () => {
+      const quiz = createQuizState([
+        { name: "Round A", questions: [createQuestion("q1"), createQuestion("q2")] },
+        { name: "Round B", questions: [createQuestion("q3")] },
+      ]);
 
-        // The activity handler types input as QuizState
-        await SendQuestionSummary(quiz, mockInvocationContext);
+      const result = run(quiz, [skipRound, "timer", "timer"]);
 
-        expect(sendQuestionSummary).toHaveBeenCalled();
-      });
-
-      it("should log error when question not found", async () => {
-        const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-        const quiz = createQuizState({
-          questionBank: [createQuestion("q1")],
-          currentQuestionId: "nonexistent",
-        });
-
-        await SendQuestionSummary(quiz, mockInvocationContext);
-
-        expect(consoleSpy).toHaveBeenCalledWith(
-          expect.stringContaining("Question not found"),
-        );
-        expect(sendQuestionSummary).not.toHaveBeenCalled();
-        consoleSpy.mockRestore();
-      });
+      const shown = result.activities.filter((a) => a.name === "PostQuestion").map((a) => a.input.currentQuestionId);
+      expect(shown).toEqual(["q1", "q3"]);
+      expect(result.names.filter((n) => n === "ShowRoundResults")).toHaveLength(2);
+      expect(result.names.at(-1)).toBe("ShowFinalResults");
     });
 
-    describe("PostInterQuestionMessage", () => {
-      it("should post inter-question message", async () => {
-        const input = {
-          channelId: "channel1",
-          message: { messageId: "m1", content: "Test message" },
-        };
+    it("ends the round on skip_round during the pause between questions", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1"), createQuestion("q2")] }]);
 
-        await PostInterQuestionMessage(input as any, mockInvocationContext);
+      const result = run(quiz, ["timer", skipRound]);
 
-        expect(postInterQuestionMessage).toHaveBeenCalledWith(
-          Config.rest,
-          "channel1",
-          input.message,
-        );
-      });
+      expect(result.names.filter((n) => n === "PostQuestion")).toHaveLength(1);
+      expect(result.names.slice(-2)).toEqual(["ShowRoundResults", "ShowFinalResults"]);
+      expect(result.timers[1]!.cancel).toHaveBeenCalled();
     });
 
-    describe("ShowScores", () => {
-      it("should show scores", async () => {
-        const quiz = createQuizState();
+    it("stops without final results when cancelled between questions", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1"), createQuestion("q2")] }]);
 
-        await ShowScores(quiz, mockInvocationContext);
+      const result = run(quiz, ["timer", cancel]);
 
-        expect(showScores).toHaveBeenCalledWith(Config.rest, quiz);
-      });
+      expect(result.names).not.toContain("ShowFinalResults");
+      expect(result.names.at(-1)).toBe("SendQuestionSummary");
     });
 
+    it("stops without final results when cancelled between rounds", () => {
+      const quiz = createQuizState([
+        { name: "Round A", questions: [createQuestion("q1")] },
+        { name: "Round B", questions: [createQuestion("q2")] },
+      ]);
+
+      const result = run(quiz, ["timer", cancel]);
+
+      expect(result.names.at(-1)).toBe("ShowRoundResults");
+    });
+
+    it("waits for the quizmaster between questions and rounds in manual mode, with no pause timer", () => {
+      const quiz = createQuizState(
+        [
+          { name: "Round A", questions: [createQuestion("q1"), createQuestion("q2")] },
+          { name: "Round B", questions: [createQuestion("q3")] },
+        ],
+        { advanceMode: QuizAdvanceMode.Manual },
+      );
+
+      const result = run(quiz, ["timer", next, "timer", next, "timer"]);
+
+      // Only the three question timers exist; the pauses wait on events alone.
+      expect(result.timers).toHaveLength(3);
+      expect(result.races[1]!.some((t) => t.kind === "timer")).toBe(false);
+      expect(result.names.at(-1)).toBe("ShowFinalResults");
+    });
+
+    it("keeps an unanswered next event for the following wait instead of creating another", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1"), createQuestion("q2")] }]);
+
+      const result = run(quiz, ["timer", "timer", "timer"]);
+
+      // One wait per event name is enough while none of them has fired.
+      const nextWaits = result.events.filter((e) => e.name === QuizEvent.NextQuestion);
+      expect(nextWaits).toHaveLength(1);
+      expect(result.races.every((race) => race.includes(nextWaits[0]!))).toBe(true);
+    });
+
+    it("waits for a new next event after one has been acted on", () => {
+      const quiz = createQuizState([{ name: "Bank", questions: [createQuestion("q1"), createQuestion("q2")] }]);
+
+      const result = run(quiz, [next, "timer", "timer"]);
+
+      expect(result.events.filter((e) => e.name === QuizEvent.NextQuestion)).toHaveLength(2);
+    });
+  });
+
+  describe("activities", () => {
+    const question = createQuestion("q1");
+    const roundQuiz = () =>
+      createQuizState([{ name: "Bank", questions: [createQuestion("q0"), question] }], {
+        currentQuestionId: "q1",
+      });
+
+    it("PostRoundStart announces the round", async () => {
+      const input = roundQuiz();
+      await PostRoundStart(input, {} as never);
+      expect(Config.initialize).toHaveBeenCalled();
+      expect(postRoundStart).toHaveBeenCalledWith(Config.rest, input);
+    });
+
+    it("PostQuestion posts the current question", async () => {
+      const input = roundQuiz();
+      await PostQuestion(input, { invocationId: "inv-1" } as never);
+      expect(postQuestion).toHaveBeenCalledWith(Config.rest, Config.imageStorage, "channel1", "inv-1", question);
+    });
+
+    it("PostQuestion logs and returns when the question is not in the round", async () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      await PostQuestion({ ...roundQuiz(), currentQuestionId: "missing" }, { invocationId: "inv-1" } as never);
+      expect(postQuestion).not.toHaveBeenCalled();
+      expect(spy).toHaveBeenCalled();
+      spy.mockRestore();
+    });
+
+    it("SendQuestionSummary passes the question number within the round", async () => {
+      const input = roundQuiz();
+      await SendQuestionSummary(input, {} as never);
+      expect(sendQuestionSummary).toHaveBeenCalledWith(Config.rest, Config.imageStorage, question, input, 2);
+    });
+
+    it("SendQuestionSummary logs and returns when the question is not in the round", async () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      await SendQuestionSummary({ ...roundQuiz(), currentQuestionId: undefined }, {} as never);
+      expect(sendQuestionSummary).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+
+    it("PostInterQuestionMessage posts the message", async () => {
+      const message = { messageId: "m1", content: "Fact" };
+      await PostInterQuestionMessage({ channelId: "channel1", message }, {} as never);
+      expect(postInterQuestionMessage).toHaveBeenCalledWith(Config.rest, "channel1", message);
+    });
+
+    it("ShowRoundResults posts the round results", async () => {
+      const input = roundQuiz();
+      await ShowRoundResults(input, {} as never);
+      expect(showRoundResults).toHaveBeenCalledWith(Config.rest, input);
+    });
+
+    it("ShowFinalResults posts the final results", async () => {
+      const input = roundQuiz();
+      await ShowFinalResults(input, {} as never);
+      expect(showFinalResults).toHaveBeenCalledWith(Config.rest, input);
+    });
   });
 });

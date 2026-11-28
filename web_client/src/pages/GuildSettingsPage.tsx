@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router";
-import { useGuildConfig, useUpsertGuildConfig } from "@/api/hooks";
+import { useGuildConfig, useGuildRoles, useUpsertGuildConfig } from "@/api/hooks";
 import type {
   GuildQuizConfig,
   InterQuestionMessage,
@@ -36,7 +36,9 @@ export function GuildSettingsPage() {
   const { guildId: rawGuildId } = useParams<{ guildId: string }>();
   const guildId = rawGuildId ?? "";
   const { data: existingConfig, isLoading } = useGuildConfig(guildId);
+  const { data: guildRoles } = useGuildRoles(guildId);
   const upsertMutation = useUpsertGuildConfig(guildId);
+  const [quizMasterRoleId, setQuizMasterRoleId] = useState<string | undefined>(undefined);
 
   const [advanceMode, setAdvanceMode] = useState<string>(
     defaultQuizConfig.advanceMode,
@@ -68,6 +70,7 @@ export function GuildSettingsPage() {
         existingConfig.interQuestionMessages ??
           defaultQuizConfig.interQuestionMessages,
       );
+      setQuizMasterRoleId(existingConfig.quizMasterRoleId);
     }
   }, [existingConfig]);
 
@@ -79,6 +82,7 @@ export function GuildSettingsPage() {
       defaultQuestionShowTimeMs: defaultTimerSeconds * 1000,
       summaryDurationMs: summaryDurationSeconds * 1000,
       interQuestionMessages,
+      quizMasterRoleId,
     };
     upsertMutation.mutate(config);
   }, [
@@ -87,6 +91,7 @@ export function GuildSettingsPage() {
     defaultTimerSeconds,
     summaryDurationSeconds,
     interQuestionMessages,
+    quizMasterRoleId,
     upsertMutation,
   ]);
 
@@ -154,6 +159,52 @@ export function GuildSettingsPage() {
       <div className="grid gap-6">
         <Card>
           <CardHeader>
+            <CardTitle>Quizmasters</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 max-w-md">
+            <p className="text-sm text-muted-foreground">
+              Members of this Discord role can start, skip and stop quizzes, pick questions, and edit
+              question banks here. The server owner and anyone with Manage Server can always do this.
+            </p>
+            <div className="grid gap-2">
+              <Label htmlFor="quizMasterRole">Quizmaster role</Label>
+              <Select
+                value={quizMasterRoleId ?? ""}
+                disabled={!guildRoles?.canManageGuild}
+                onValueChange={(value) => {
+                  if (value) setQuizMasterRoleId(value);
+                }}
+              >
+                <SelectTrigger id="quizMasterRole">
+                  <SelectValue placeholder="Choose a Discord role" />
+                </SelectTrigger>
+                <SelectContent>
+                  {guildRoles?.roles.map((role) => (
+                    <SelectItem key={role.id} value={role.id}>
+                      <span
+                        className="inline-block w-2.5 h-2.5 rounded-full mr-2"
+                        style={{
+                          backgroundColor: role.color
+                            ? `#${role.color.toString(16).padStart(6, "0")}`
+                            : "var(--muted-foreground)",
+                        }}
+                      />
+                      {role.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {guildRoles && !guildRoles.canManageGuild && (
+                <p className="text-xs text-muted-foreground">
+                  Only the server owner or members with Manage Server can change this.
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
             <CardTitle>Quiz Behavior</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4 max-w-md">
@@ -168,7 +219,7 @@ export function GuildSettingsPage() {
                     Auto (advance after timer)
                   </SelectItem>
                   <SelectItem value="manual">
-                    Manual (admin advances)
+                    Manual (quizmaster advances)
                   </SelectItem>
                 </SelectContent>
               </Select>

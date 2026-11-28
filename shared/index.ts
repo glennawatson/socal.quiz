@@ -6,10 +6,13 @@ export type {
   QuestionRequestBody,
   QuestionBankRequestBody,
   UpsertResult,
+  GuildRoleSummary,
+  GuildRolesResponse,
 } from "./api.interfaces.js";
 export type {
   InterQuestionMessage,
   GuildQuizConfig,
   ResolvedQuizConfig,
+  QuizRoundConfig,
 } from "./quizConfig.interfaces.js";
 export { QuizAdvanceMode, defaultQuizConfig } from "./quizConfig.interfaces.js";

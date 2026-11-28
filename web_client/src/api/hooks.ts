@@ -9,7 +9,22 @@ import {
   upsertQuestionBank,
 } from "./questionService";
 import type { Guild } from "./questionService";
-import { getGuildConfig, upsertGuildConfig } from "./configService";
+import { getGuildConfig, getGuildRoles, upsertGuildConfig } from "./configService";
+import type { GuildRolesResponse } from "@shared/index";
+
+/**
+ * Fetches the guild's Discord roles for the quizmaster role picker.
+ *
+ * @param guildId - The guild to list roles for.
+ * @returns A TanStack Query result containing the roles and whether the user may change the role.
+ */
+export function useGuildRoles(guildId: string): UseQueryResult<GuildRolesResponse> {
+  return useQuery({
+    queryKey: ["guildRoles", guildId],
+    queryFn: () => getGuildRoles(guildId),
+    enabled: !!guildId,
+  });
+}
 
 /**
  * Fetches the list of guilds the authenticated user belongs to.
@@ -105,7 +120,8 @@ export function useGuildConfig(guildId: string, scope = "default"): UseQueryResu
   return useQuery({
     queryKey: ["guildConfig", guildId, scope],
     queryFn: () => getGuildConfig(guildId, scope),
-    enabled: !!guildId,
+    // A new bank has no name yet, so there is no bank config to load.
+    enabled: !!guildId && !!scope,
   });
 }
 

@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  DiscordBotService,
-  QUIZ_ADMIN_ROLE_NAME,
-} from "../../src/handlers/discordBotService.js";
+import { DiscordBotService } from "../../src/handlers/discordBotService.js";
+import { QuizMasterRoleName, type QuizMasterAccess } from "../../src/util/quizMasterAccess.js";
+import type { GuildQuizConfigStorage } from "../../src/util/guildQuizConfigStorage.js";
 import {
   createEphemeralResponse,
   generateErrorResponse,
@@ -28,8 +27,18 @@ describe("DiscordBotService", () => {
   let commandManager: CommandManager;
   let service: DiscordBotService;
   let mockRest: REST;
+  let configStorage: GuildQuizConfigStorage;
+  let quizMasterAccess: QuizMasterAccess;
 
   beforeEach(() => {
+    configStorage = {
+      getConfig: vi.fn().mockResolvedValue(undefined),
+      upsertConfig: vi.fn().mockResolvedValue(undefined),
+    } as any as GuildQuizConfigStorage;
+    quizMasterAccess = {
+      getRoleId: vi.fn().mockResolvedValue("role-id"),
+    } as any as QuizMasterAccess;
+
     guildStorage = {
       markGuildAsRegistered: vi.fn(),
       isGuildRegistered: vi.fn(),
@@ -40,7 +49,6 @@ describe("DiscordBotService", () => {
     commandManager = {
       registerDefaultCommands: vi.fn(),
       handleInteraction: vi.fn(),
-      setQuizAdminRoleId: vi.fn(),
     } as any as CommandManager;
 
     mockRest = {
@@ -48,7 +56,14 @@ describe("DiscordBotService", () => {
       post: vi.fn(),
     } as any as REST;
 
-    service = new DiscordBotService(guildStorage, quizManager, commandManager, mockRest);
+    service = new DiscordBotService(
+      guildStorage,
+      quizManager,
+      commandManager,
+      mockRest,
+      configStorage,
+      quizMasterAccess,
+    );
   });
 
   afterEach(() => {
@@ -152,72 +167,73 @@ describe("DiscordBotService", () => {
     expect(response).toBe(expectedResponse);
   });
 
-  describe("ensureQuizAdminRole", () => {
-    it("should find existing QuizAdmin role and set its ID", async () => {
-      const existingRole: Partial<APIRole> = {
-        id: "existing-role-id",
-        name: QUIZ_ADMIN_ROLE_NAME,
-      };
-      vi.mocked(mockRest.get).mockResolvedValue([existingRole]);
+  describe("ensureQuizMasterRole", () => {
+    it("should keep a quizmaster role that is already configured", async () => {
+      vi.mocked(configStorage.getConfig).mockResolvedValue({
+        guildId: "guildId",
+        scope: "default",
+        quizMasterRoleId: "configured-role",
+      });
 
       await service.start("guildId");
 
-      expect(mockRest.get).toHaveBeenCalledWith(Routes.guildRoles("guildId"));
-      expect(commandManager.setQuizAdminRoleId).toHaveBeenCalledWith(
-        "existing-role-id",
-      );
-      expect(mockRest.post).not.toHaveBeenCalledWith(
-        Routes.guildRoles("guildId"),
-        expect.anything(),
-      );
+      expect(quizMasterAccess.getRoleId).not.toHaveBeenCalled();
+      expect(configStorage.upsertConfig).not.toHaveBeenCalled();
+      expect(mockRest.post).not.toHaveBeenCalled();
     });
 
-    it("should create a new QuizAdmin role when none exists", async () => {
-      const otherRole: Partial<APIRole> = {
-        id: "other-role-id",
-        name: "OtherRole",
-      };
-      const newRole: Partial<APIRole> = {
-        id: "new-role-id",
-        name: QUIZ_ADMIN_ROLE_NAME,
-      };
-
-      vi.mocked(mockRest.get).mockResolvedValue([otherRole]);
-      vi.mocked(mockRest.post).mockResolvedValue(newRole);
+    it("should save an existing quizmaster role found by name, keeping the other settings", async () => {
+      vi.mocked(configStorage.getConfig).mockResolvedValue({
+        guildId: "guildId",
+        scope: "default",
+        summaryDurationMs: 3000,
+      });
+      vi.mocked(quizMasterAccess.getRoleId).mockResolvedValue("existing-role-id");
 
       await service.start("guildId");
 
-      expect(mockRest.post).toHaveBeenCalledWith(
-        Routes.guildRoles("guildId"),
-        {
-          body: {
-            name: QUIZ_ADMIN_ROLE_NAME,
-            color: 0x2ecc71,
-            permissions: "0",
-            mentionable: false,
-            hoist: false,
-          },
+      expect(mockRest.post).not.toHaveBeenCalled();
+      expect(configStorage.upsertConfig).toHaveBeenCalledWith({
+        guildId: "guildId",
+        scope: "default",
+        summaryDurationMs: 3000,
+        quizMasterRoleId: "existing-role-id",
+      });
+    });
+
+    it("should create the Quiz Master Discord role when the guild has none", async () => {
+      vi.mocked(configStorage.getConfig).mockResolvedValue(undefined);
+      vi.mocked(quizMasterAccess.getRoleId).mockResolvedValue(undefined);
+      const newRole: Partial<APIRole> = { id: "new-role-id", name: QuizMasterRoleName };
+      vi.mocked(mockRest.post).mockResolvedValue(newRole);
+      vi.spyOn(console, "log").mockImplementation(() => {});
+
+      await service.start("guildId");
+
+      expect(mockRest.post).toHaveBeenCalledWith(Routes.guildRoles("guildId"), {
+        body: {
+          name: QuizMasterRoleName,
+          color: 0x2ecc71,
+          permissions: "0",
+          mentionable: false,
+          hoist: false,
         },
-      );
-      expect(commandManager.setQuizAdminRoleId).toHaveBeenCalledWith(
-        "new-role-id",
-      );
+      });
+      expect(configStorage.upsertConfig).toHaveBeenCalledWith({
+        guildId: "guildId",
+        scope: "default",
+        quizMasterRoleId: "new-role-id",
+      });
     });
 
     it("should handle errors gracefully without throwing", async () => {
-      const consoleSpy = vi
-        .spyOn(console, "error")
-        .mockImplementation(() => {});
-      vi.mocked(mockRest.get).mockRejectedValue(
-        new Error("Discord API error"),
-      );
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.mocked(configStorage.getConfig).mockRejectedValue(new Error("Storage error"));
 
-      // start() should not throw
       await service.start("guildId");
 
-      expect(consoleSpy).toHaveBeenCalledWith(
-        expect.stringContaining("Failed to create QuizAdmin role"),
-      );
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining("Failed to set up the Quiz Master role"));
+      expect(guildStorage.markGuildAsRegistered).toHaveBeenCalledWith("guildId");
       consoleSpy.mockRestore();
     });
   });

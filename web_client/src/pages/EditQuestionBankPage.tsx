@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { useQuestionBank, useUpsertQuestionBank } from "@/api/hooks";
-import type { Question, QuestionBankRequestBody } from "@shared/index";
+import {
+  useGuildConfig,
+  useQuestionBank,
+  useUpsertGuildConfig,
+  useUpsertQuestionBank,
+} from "@/api/hooks";
+import type {
+  GuildQuizConfig,
+  Question,
+  QuestionBankRequestBody,
+  QuizRoundConfig,
+} from "@shared/index";
+import { RoundsEditor } from "@/components/RoundsEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -45,9 +56,12 @@ export function EditQuestionBankPage() {
   );
 
   const upsertMutation = useUpsertQuestionBank(guildId);
+  const { data: existingBankConfig } = useGuildConfig(guildId, isNew ? "" : routeBankName);
+  const upsertConfigMutation = useUpsertGuildConfig(guildId);
 
   const [bankName, setBankName] = useState("");
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [rounds, setRounds] = useState<QuizRoundConfig[]>([]);
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
@@ -58,18 +72,39 @@ export function EditQuestionBankPage() {
     }
   }, [existingBank, isNew]);
 
+  useEffect(() => {
+    if (existingBankConfig?.rounds) {
+      setRounds(existingBankConfig.rounds);
+    }
+  }, [existingBankConfig]);
+
   const handleSave = useCallback(() => {
     const body: QuestionBankRequestBody = {
       name: bankName,
       guildId,
       questions: questions.map((q) => ({ ...q })),
     };
+    // Rounds live in the bank's config; drop questions that were deleted from the bank.
+    const questionIds = new Set(questions.map((q) => q.questionId));
+    const bankConfig: GuildQuizConfig = {
+      ...existingBankConfig,
+      guildId,
+      scope: bankName,
+      rounds: rounds.map((round) => ({
+        ...round,
+        questionIds: round.questionIds.filter((id) => questionIds.has(id)),
+      })),
+    };
     upsertMutation.mutate(body, {
       onSuccess: () => {
-        void navigate(`/guilds/${guildId}/banks`);
+        upsertConfigMutation.mutate(bankConfig, {
+          onSuccess: () => {
+            void navigate(`/guilds/${guildId}/banks`);
+          },
+        });
       },
     });
-  }, [bankName, guildId, questions, upsertMutation, navigate]);
+  }, [bankName, guildId, questions, rounds, existingBankConfig, upsertMutation, upsertConfigMutation, navigate]);
 
   const handleAddQuestion = useCallback(() => {
     const newQuestion: Question = {
@@ -175,6 +210,7 @@ export function EditQuestionBankPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-12">#</TableHead>
                 <TableHead>Question</TableHead>
                 <TableHead className="w-24">Answers</TableHead>
                 <TableHead className="w-24">Time (s)</TableHead>
@@ -182,8 +218,9 @@ export function EditQuestionBankPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {questions.map((q) => (
+              {questions.map((q, index) => (
                 <TableRow key={q.questionId}>
+                  <TableCell className="text-muted-foreground">{index + 1}</TableCell>
                   <TableCell className="font-medium truncate max-w-xs">
                     {q.question || "(empty)"}
                   </TableCell>
@@ -214,12 +251,18 @@ export function EditQuestionBankPage() {
         </Card>
       )}
 
+      <p className="text-sm text-muted-foreground mt-2">
+        The numbers are what <code>/start_quiz questions:</code> uses, for example <code>1,3,5-7</code>.
+      </p>
+
+      <RoundsEditor questions={questions} rounds={rounds} onChange={setRounds} />
+
       <div className="flex gap-3 mt-6">
         <Button
           onClick={handleSave}
-          disabled={!bankName || upsertMutation.isPending}
+          disabled={!bankName || upsertMutation.isPending || upsertConfigMutation.isPending}
         >
-          {upsertMutation.isPending ? "Saving..." : "Save Bank"}
+          {upsertMutation.isPending || upsertConfigMutation.isPending ? "Saving..." : "Save Bank"}
         </Button>
         <Button
           variant="outline"
@@ -232,6 +275,12 @@ export function EditQuestionBankPage() {
       {upsertMutation.isError && (
         <p className="text-destructive mt-2">
           Save failed: {upsertMutation.error.message}
+        </p>
+      )}
+
+      {upsertConfigMutation.isError && (
+        <p className="text-destructive mt-2">
+          The questions were saved, but the rounds were not: {upsertConfigMutation.error.message}
         </p>
       )}
 

@@ -5,6 +5,8 @@
     "target": "ESNext",
     "moduleResolution": "NodeNext",
     "moduleDetection": "force",
+    // TypeScript 6 and later load no @types packages unless listed.
+    "types": ["node"],
 
     // File Layout
     "outDir": "dist",
@@ -37,14 +39,7 @@
     "noImplicitReturns": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true,
-
-    // Deprecated / redundant options removed:
-    // - alwaysStrict, noImplicitAny, strictNullChecks: implied by "strict"
-    // - esModuleInterop, allowSyntheticDefaultImports: replaced by verbatimModuleSyntax
-    // - forceConsistentCasingInFileNames: default true since TS 5.x
-    // - baseUrl: not needed without path aliases in src
-    "forceConsistentCasingInFileNames": true
+    "noFallthroughCasesInSwitch": true
   },
   "include": ["src/**/*.ts", "shared/**/*.ts"],
   "exclude": ["src/**/*.test.ts", "src/**/*.spec.ts", "tests"]

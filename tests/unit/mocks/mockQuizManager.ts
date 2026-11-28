@@ -17,6 +17,8 @@ export class MockQuizManager extends QuizManagerBase {
     _channelId: string,
   ): Promise<void> {}
 
+  public async skipRound(_guildId: string, _channelId: string): Promise<void> {}
+
   public async answerInteraction(
     _guildId: string,
     _channelId: string,

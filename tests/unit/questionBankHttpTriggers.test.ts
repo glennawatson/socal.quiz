@@ -11,14 +11,14 @@ import {
   getGuildsHandler,
 } from "@src/functions/questionBankHttpTriggers.js";
 import {
-  validateAuthAndGuildOwnership,
+  validateAuthAndQuizMasterAccess,
   validateAuth,
   isErrorResponse,
   isValidationSuccess,
 } from "@src/util/authHelper.js";
 
 vi.mock("@src/util/authHelper", () => ({
-  validateAuthAndGuildOwnership: vi.fn(),
+  validateAuthAndQuizMasterAccess: vi.fn(),
   validateAuth: vi.fn(),
   isErrorResponse: vi.fn(),
   isValidationSuccess: vi.fn(),
@@ -86,7 +86,7 @@ describe("Question Handlers", () => {
     mockImageStorage = mocks.mockImageStorage;
     mockRest = mocks.mockRest;
     mockInvocationContext = createMockInvocationContext();
-    vi.mocked(validateAuthAndGuildOwnership).mockResolvedValue({
+    vi.mocked(validateAuthAndQuizMasterAccess).mockResolvedValue({
       guildId: "testGuildId",
       userId: "abc",
     });
@@ -101,13 +101,13 @@ describe("Question Handlers", () => {
       });
     });
 
-    it("should return auth error when validateAuthAndGuildOwnership fails", async () => {
+    it("should return auth error when validateAuthAndQuizMasterAccess fails", async () => {
       const authError = {
         status: 401,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify("Unauthorized"),
       };
-      vi.mocked(validateAuthAndGuildOwnership).mockResolvedValue(authError);
+      vi.mocked(validateAuthAndQuizMasterAccess).mockResolvedValue(authError);
       vi.mocked(isErrorResponse).mockReturnValue(true);
 
       const response = await deleteQuestionBankHandler(
@@ -169,13 +169,13 @@ describe("Question Handlers", () => {
       });
     });
 
-    it("should return auth error when validateAuthAndGuildOwnership fails", async () => {
+    it("should return auth error when validateAuthAndQuizMasterAccess fails", async () => {
       const authError = {
         status: 401,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify("Unauthorized"),
       };
-      vi.mocked(validateAuthAndGuildOwnership).mockResolvedValue(authError);
+      vi.mocked(validateAuthAndQuizMasterAccess).mockResolvedValue(authError);
       vi.mocked(isErrorResponse).mockReturnValue(true);
 
       const response = await getQuestionBankHandler(
@@ -315,13 +315,13 @@ describe("Question Handlers", () => {
       });
     });
 
-    it("should return auth error when validateAuthAndGuildOwnership fails", async () => {
+    it("should return auth error when validateAuthAndQuizMasterAccess fails", async () => {
       const authError = {
         status: 401,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify("Unauthorized"),
       };
-      vi.mocked(validateAuthAndGuildOwnership).mockResolvedValue(authError);
+      vi.mocked(validateAuthAndQuizMasterAccess).mockResolvedValue(authError);
       vi.mocked(isErrorResponse).mockReturnValue(true);
 
       const response = await upsertQuestionBankHandler(
@@ -583,13 +583,13 @@ describe("Question Handlers", () => {
       );
     });
 
-    it("should return auth error when validateAuthAndGuildOwnership fails", async () => {
+    it("should return auth error when validateAuthAndQuizMasterAccess fails", async () => {
       const authError = {
         status: 401,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify("Unauthorized"),
       };
-      vi.mocked(validateAuthAndGuildOwnership).mockResolvedValue(authError);
+      vi.mocked(validateAuthAndQuizMasterAccess).mockResolvedValue(authError);
       vi.mocked(isErrorResponse).mockReturnValue(true);
 
       const response = await getQuestionBankNamesHandler(

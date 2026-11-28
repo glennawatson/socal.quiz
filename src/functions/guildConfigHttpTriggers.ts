@@ -7,9 +7,11 @@ import {
 import { Config } from "../util/config.js";
 import {
   isErrorResponse,
-  validateAuthAndGuildOwnership,
+  validateAuthAndQuizMasterAccess,
 } from "../util/authHelper.js";
 import type { GuildQuizConfig } from "../quizConfig.interfaces.js";
+import { type APIRole, Routes } from "discord-api-types/v10";
+import type { GuildRolesResponse } from "../../shared/api.interfaces.js";
 
 /**
  * Retrieves the guild quiz configuration for the authenticated guild.
@@ -23,7 +25,7 @@ export async function getGuildConfigHandler(
   req: HttpRequest,
   context: InvocationContext,
 ): Promise<HttpResponseInit> {
-  const authResult = await validateAuthAndGuildOwnership(req, context);
+  const authResult = await validateAuthAndQuizMasterAccess(req, context);
   if (isErrorResponse(authResult)) return authResult;
   const { guildId } = authResult;
 
@@ -64,9 +66,9 @@ export async function upsertGuildConfigHandler(
   req: HttpRequest,
   context: InvocationContext,
 ): Promise<HttpResponseInit> {
-  const authResult = await validateAuthAndGuildOwnership(req, context);
+  const authResult = await validateAuthAndQuizMasterAccess(req, context);
   if (isErrorResponse(authResult)) return authResult;
-  const { guildId } = authResult;
+  const { guildId, canManageGuild } = authResult;
 
   await Config.initialize();
 
@@ -92,6 +94,16 @@ export async function upsertGuildConfigHandler(
 
     requestBody.guildId = guildId;
 
+    // Quizmasters can change quiz settings, but only server managers decide who the quizmasters are.
+    const existing = await Config.guildQuizConfigStorage.getConfig(guildId, requestBody.scope);
+    if (!canManageGuild && requestBody.quizMasterRoleId !== existing?.quizMasterRoleId) {
+      return {
+        status: 403,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify("Only server managers can change the quizmaster role"),
+      };
+    }
+
     await Config.guildQuizConfigStorage.upsertConfig(requestBody);
 
     return {
@@ -108,6 +120,55 @@ export async function upsertGuildConfigHandler(
     };
   }
 }
+
+/**
+ * Lists the guild's Discord roles a quizmaster role can be chosen from, and says whether the caller may change it.
+ * Leaves out `@everyone` and roles managed by integrations, which cannot be given to members.
+ *
+ * @param req - The incoming HTTP request.
+ * @param context - The Azure Functions invocation context.
+ * @returns A promise that resolves to the HTTP response with the roles, or an error.
+ */
+export async function getGuildRolesHandler(
+  req: HttpRequest,
+  context: InvocationContext,
+): Promise<HttpResponseInit> {
+  const authResult = await validateAuthAndQuizMasterAccess(req, context);
+  if (isErrorResponse(authResult)) return authResult;
+  const { guildId, canManageGuild } = authResult;
+
+  await Config.initialize();
+
+  try {
+    const roles = (await Config.rest.get(Routes.guildRoles(guildId))) as APIRole[];
+    const body: GuildRolesResponse = {
+      canManageGuild,
+      roles: roles
+        .filter((role) => role.id !== guildId && !role.managed)
+        .toSorted((a, b) => b.position - a.position)
+        .map((role) => ({ id: role.id, name: role.name, color: role.color })),
+    };
+
+    return {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    };
+  } catch (error) {
+    context.error(`Could not list guild roles: ${String(error)}`);
+    return {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify("Error listing guild roles"),
+    };
+  }
+}
+
+app.http("getGuildRoles", {
+  methods: ["GET"],
+  authLevel: "anonymous",
+  handler: getGuildRolesHandler,
+});
 
 app.http("getGuildConfig", {
   methods: ["GET"],

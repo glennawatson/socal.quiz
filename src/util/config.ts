@@ -10,6 +10,7 @@ import { DurableQuizManager } from "../handlers/durableQuizManager.js";
 import { QuizManagerFactoryManager } from "../handlers/quizManagerFactoryManager.js";
 import { OAuth2Relay } from "./oauth2Relay.js";
 import { GuildQuizConfigStorage } from "./guildQuizConfigStorage.js";
+import { QuizMasterAccess } from "./quizMasterAccess.js";
 
 /**
  * Singleton configuration class that initializes and holds all shared
@@ -31,6 +32,7 @@ export class Config {
   public static rest: REST;
   public static oauth2Relay: OAuth2Relay;
   public static guildQuizConfigStorage: GuildQuizConfigStorage;
+  public static quizMasterAccess: QuizMasterAccess;
 
   private static _initialized = false;
   private static _initializePromise: Promise<Config> | null = null;
@@ -145,6 +147,7 @@ export class Config {
     Config.quizManagerFactory =
       quizManagerFactory ??
       new QuizManagerFactoryManager(defaultQuizMethodFactory);
+    Config.quizMasterAccess = new QuizMasterAccess(Config.guildQuizConfigStorage, Config.rest);
     Config.discordBotService =
       discordBotService ??
       new DiscordBotService(
@@ -155,8 +158,12 @@ export class Config {
           Config.questionStorage,
           Config.clientId,
           Config.rest,
+          Config.quizMasterAccess,
+          Config.guildQuizConfigStorage,
         ),
         Config.rest,
+        Config.guildQuizConfigStorage,
+        Config.quizMasterAccess,
       );
 
     await Config.questionStorage.initialize();

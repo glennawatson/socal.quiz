@@ -22,8 +22,12 @@ import { createEphemeralResponse } from "../../util/interactionHelpers.js";
 import { EditQuestionCommand } from "./editQuestionCommand.js";
 import type { IQuestionStorage } from "../../util/IQuestionStorage.interfaces.js";
 import { QuizManagerFactoryManager } from "../quizManagerFactoryManager.js";
+import { canManageGuild, type QuizMasterAccess } from "../../util/quizMasterAccess.js";
+import type { GuildQuizConfigStorage } from "../../util/guildQuizConfigStorage.js";
+import { SkipRoundCommand } from "./skipRoundCommand.js";
+import { SetQuizMasterRoleCommand } from "./setQuizMasterRoleCommand.js";
 
-/** Registers and routes Discord slash commands and modal submissions, enforcing admin permissions. */
+/** Registers and routes Discord slash commands and modal submissions, enforcing quizmaster permissions. */
 export class CommandManager {
   private readonly commands: Map<string, IDiscordCommand>;
 
@@ -31,29 +35,36 @@ export class CommandManager {
   private readonly questionStorage: IQuestionStorage;
   private readonly clientId: string;
   private readonly rest: REST;
+  private readonly quizMasterAccess: QuizMasterAccess;
+  private readonly configStorage: GuildQuizConfigStorage;
 
   /**
    * @param quizStateManager - The factory manager for quiz instances.
    * @param questionStorage - The storage interface for managing questions.
    * @param clientId - The Discord application client ID.
    * @param rest - The Discord REST client.
+   * @param quizMasterAccess - Decides who counts as a quizmaster.
+   * @param configStorage - The guild quiz config, where the quizmaster role is saved.
    */
   constructor(
     quizStateManager: QuizManagerFactoryManager,
     questionStorage: IQuestionStorage,
     clientId: string,
     rest: REST,
+    quizMasterAccess: QuizMasterAccess,
+    configStorage: GuildQuizConfigStorage,
   ) {
     this.quizStateManager = quizStateManager;
     this.questionStorage = questionStorage;
     this.clientId = clientId;
     this.rest = rest;
+    this.quizMasterAccess = quizMasterAccess;
+    this.configStorage = configStorage;
     this.commands = new Map();
   }
 
-  private quizAdminRoleId: string | undefined;
-
-  private static readonly adminCommands = new Set([
+  /** Commands only quizmasters may use: running quizzes and editing questions. */
+  private static readonly quizMasterCommands = new Set([
     "add_question_to_bank",
     "edit_question",
     "delete_question_from_bank",
@@ -61,46 +72,46 @@ export class CommandManager {
     "start_quiz",
     "stop_quiz",
     "next_question",
+    "skip_round",
   ]);
 
-  /**
-   * Sets the role ID used for QuizAdmin permission checks.
-   *
-   * @param roleId - The Discord role ID for the QuizAdmin role.
-   */
-  public setQuizAdminRoleId(roleId: string): void {
-    this.quizAdminRoleId = roleId;
-  }
+  /** Commands only members with Manage Server may use. */
+  private static readonly managerCommands = new Set(["set_quizmaster_role"]);
 
   /**
-   * Checks whether the invoking user has admin privileges for the given command.
-   * Returns an ephemeral error response if denied, or null if permitted.
+   * Checks whether the invoking member may use the command.
    *
    * @param interaction - The incoming Discord interaction.
    * @param commandName - The name of the command being invoked.
    * @returns An ephemeral error response if denied, or null if permitted.
    */
-  private checkAdminPermission(
+  private async checkPermission(
     interaction: APIInteraction,
     commandName: string,
-  ): APIInteractionResponse | null {
-    if (!CommandManager.adminCommands.has(commandName)) {
+  ): Promise<APIInteractionResponse | null> {
+    const member = interaction.member;
+    const guildId = interaction.guild_id;
+
+    if (CommandManager.managerCommands.has(commandName)) {
+      return canManageGuild(member?.permissions)
+        ? null
+        : createEphemeralResponse("You need the Manage Server permission to use this command.");
+    }
+
+    if (!CommandManager.quizMasterCommands.has(commandName)) {
       return null;
     }
 
-    /* v8 ignore next -- fallback is for DM interactions where member is absent; guild commands always have member */
-    const permissions = BigInt(interaction.member?.permissions ?? "0");
-    const MANAGE_GUILD = 1n << 5n;
-    if ((permissions & MANAGE_GUILD) !== 0n) {
+    if (canManageGuild(member?.permissions)) {
       return null;
     }
 
-    if (this.quizAdminRoleId && interaction.member?.roles.includes(this.quizAdminRoleId)) {
+    if (member && guildId && (await this.quizMasterAccess.isQuizMaster(guildId, member))) {
       return null;
     }
 
     return createEphemeralResponse(
-      "You need the Manage Server permission or the QuizAdmin role to use this command.",
+      "Only quizmasters can use this command. Ask a server manager to give you the quizmaster role.",
     );
   }
 
@@ -113,7 +124,7 @@ export class CommandManager {
   public async handleInteraction(
     interaction: APIInteraction,
   ): Promise<APIInteractionResponse | null> {
-    if (interaction.type == InteractionType.ModalSubmit) {
+    if (interaction.type === InteractionType.ModalSubmit) {
       const command = this.commands.get(interaction.data.custom_id);
 
       if (!command) {
@@ -122,10 +133,7 @@ export class CommandManager {
         );
       }
 
-      const permissionError = this.checkAdminPermission(
-        interaction,
-        interaction.data.custom_id,
-      );
+      const permissionError = await this.checkPermission(interaction, interaction.data.custom_id);
       if (permissionError) {
         return permissionError;
       }
@@ -134,7 +142,7 @@ export class CommandManager {
         interaction,
       );
     } else if (
-      interaction.type == InteractionType.ApplicationCommand &&
+      interaction.type === InteractionType.ApplicationCommand &&
       isChatInputApplicationCommandInteraction(interaction)
     ) {
       const command = this.commands.get(interaction.data.name);
@@ -145,10 +153,7 @@ export class CommandManager {
         );
       }
 
-      const permissionError = this.checkAdminPermission(
-        interaction,
-        interaction.data.name,
-      );
+      const permissionError = await this.checkPermission(interaction, interaction.data.name);
       if (permissionError) {
         return permissionError;
       }
@@ -207,6 +212,8 @@ export class CommandManager {
     this.registerCommand(new StartQuizCommand(this.quizStateManager));
     this.registerCommand(new StopQuizCommand(this.quizStateManager));
     this.registerCommand(new NextQuestionCommand(this.quizStateManager));
+    this.registerCommand(new SkipRoundCommand(this.quizStateManager));
+    this.registerCommand(new SetQuizMasterRoleCommand(this.configStorage));
     this.registerCommand(new AddQuestionToBankCommand(this.questionStorage));
     this.registerCommand(
       new DeleteQuestionFromBankCommand(this.questionStorage),

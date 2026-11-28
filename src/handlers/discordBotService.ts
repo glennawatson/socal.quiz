@@ -14,12 +14,13 @@ import { GuildStorage } from "../util/guildStorage.js";
 import "../util/mapExtensions.js";
 import { QuizManagerFactoryManager } from "./quizManagerFactoryManager.js";
 import { REST } from "@discordjs/rest";
+import { DefaultConfigScope, type GuildQuizConfigStorage } from "../util/guildQuizConfigStorage.js";
+import { QuizMasterRoleName, type QuizMasterAccess } from "../util/quizMasterAccess.js";
 
-export const QUIZ_ADMIN_ROLE_NAME = "QuizAdmin";
-const QUIZ_ADMIN_ROLE_COLOR = 0x2ecc71; // Green
+const QUIZ_MASTER_ROLE_COLOR = 0x2ecc71; // Green
 
 /**
- * Top-level service that bootstraps a guild (registers commands, creates roles)
+ * Top-level service that bootstraps a guild (registers commands, sets up the quizmaster role)
  * and routes incoming Discord interactions to the appropriate handler.
  */
 export class DiscordBotService {
@@ -28,65 +29,83 @@ export class DiscordBotService {
   private readonly guildStorage: GuildStorage;
   private readonly quizManager: QuizManagerFactoryManager;
   private readonly rest: REST;
+  private readonly configStorage: GuildQuizConfigStorage;
+  private readonly quizMasterAccess: QuizMasterAccess;
 
   /**
    * @param guildStorage - The storage interface for guild registration data.
    * @param quizManager - The factory manager for quiz instances.
    * @param commandManager - The command manager for handling Discord commands.
    * @param rest - The Discord REST client.
+   * @param configStorage - The guild quiz config, where the quizmaster role is saved.
+   * @param quizMasterAccess - Finds the guild's quizmaster role.
    */
   constructor(
     guildStorage: GuildStorage,
     quizManager: QuizManagerFactoryManager,
     commandManager: CommandManager,
     rest: REST,
+    configStorage: GuildQuizConfigStorage,
+    quizMasterAccess: QuizMasterAccess,
   ) {
     this.guildStorage = guildStorage;
     this.quizManager = quizManager;
     this.rest = rest;
     this.commandManager = commandManager;
+    this.configStorage = configStorage;
+    this.quizMasterAccess = quizMasterAccess;
   }
 
   /**
-   * Registers slash commands, creates the QuizAdmin role, and marks the guild as registered.
+   * Registers slash commands, makes sure the guild has a quizmaster role, and marks the guild as registered.
    *
    * @param guildId - The ID of the guild to initialize.
    * @returns A promise that resolves when initialization is complete.
    */
   public async start(guildId: string): Promise<void> {
     await this.commandManager.registerDefaultCommands(guildId);
-    await this.ensureQuizAdminRole(guildId);
+    await this.ensureQuizMasterRole(guildId);
     await this.guildStorage.markGuildAsRegistered(guildId);
   }
 
   /**
-   * Finds or creates the QuizAdmin role in the guild and records its ID on the command manager.
+   * Makes sure the guild has a quizmaster role saved in its config. Keeps a configured role; otherwise
+   * adopts an existing role with a quizmaster name, or creates the "Quiz Master" Discord role.
+   * Server managers can pick a different role later with /set_quizmaster_role or the web settings.
    *
    * @param guildId - The ID of the guild.
-   * @returns A promise that resolves when the role is ensured.
+   * @returns A promise that resolves when the role is saved.
    */
-  private async ensureQuizAdminRole(guildId: string): Promise<void> {
+  private async ensureQuizMasterRole(guildId: string): Promise<void> {
     try {
-      const roles = await this.rest.get(Routes.guildRoles(guildId)) as APIRole[];
-      const existing: APIRole | undefined = roles.find(r => r.name === QUIZ_ADMIN_ROLE_NAME);
-      if (existing) {
-        this.commandManager.setQuizAdminRoleId(existing.id);
+      const existingConfig = await this.configStorage.getConfig(guildId, DefaultConfigScope);
+      if (existingConfig?.quizMasterRoleId) {
         return;
       }
 
-      const newRole = await this.rest.post(Routes.guildRoles(guildId), {
-        body: {
-          name: QUIZ_ADMIN_ROLE_NAME,
-          color: QUIZ_ADMIN_ROLE_COLOR,
-          permissions: "0",
-          mentionable: false,
-          hoist: false,
-        },
-      }) as APIRole;
-      this.commandManager.setQuizAdminRoleId(newRole.id);
-      console.log(`Created ${QUIZ_ADMIN_ROLE_NAME} role in guild ${guildId}`);
+      let roleId = await this.quizMasterAccess.getRoleId(guildId);
+      if (!roleId) {
+        const newRole = (await this.rest.post(Routes.guildRoles(guildId), {
+          body: {
+            name: QuizMasterRoleName,
+            color: QUIZ_MASTER_ROLE_COLOR,
+            permissions: "0",
+            mentionable: false,
+            hoist: false,
+          },
+        })) as APIRole;
+        roleId = newRole.id;
+        console.log(`Created the ${QuizMasterRoleName} role in guild ${guildId}`);
+      }
+
+      await this.configStorage.upsertConfig({
+        ...existingConfig,
+        guildId,
+        scope: DefaultConfigScope,
+        quizMasterRoleId: roleId,
+      });
     } catch (error) {
-      console.error(`Failed to create ${QUIZ_ADMIN_ROLE_NAME} role: ${String(error)}`);
+      console.error(`Failed to set up the ${QuizMasterRoleName} role: ${String(error)}`);
     }
   }
 

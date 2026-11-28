@@ -19,10 +19,8 @@ import { defaultQuizConfig } from "../../shared/quizConfig.interfaces.js";
 class QuizManagerBaseImpl extends QuizManagerBase {
   public async runQuiz(_quiz: QuizState): Promise<void> {}
   public async stopQuiz(_guildId: string, _channelId: string): Promise<void> {}
-  public async nextQuizQuestion(
-    _guildId: string,
-    _channelId: string,
-  ): Promise<void> {}
+  public async nextQuizQuestion(_guildId: string, _channelId: string): Promise<void> {}
+  public async skipRound(_guildId: string, _channelId: string): Promise<void> {}
   public async answerInteraction(
     _guildId: string,
     _channelId: string,
@@ -37,16 +35,30 @@ class QuizManagerBaseImpl extends QuizManagerBase {
   }
 }
 
+function createQuestion(id: string, text = `Question ${id}?`): Question {
+  return {
+    questionId: id,
+    question: text,
+    answers: [
+      { answerId: `${id}-a1`, answer: "3" },
+      { answerId: `${id}-a2`, answer: "4" },
+    ],
+    correctAnswerId: `${id}-a1`,
+    questionShowTimeMs: 50,
+  };
+}
+
 describe("QuizManagerBase", () => {
   let quizManagerBase: QuizManagerBaseImpl;
   let restMock: REST;
   let quizStateStorageMock: IQuestionStorage;
   let configStorageMock: GuildQuizConfigStorage;
+  const bank = [createQuestion("q1"), createQuestion("q2"), createQuestion("q3")];
 
   beforeEach(() => {
     restMock = {} as REST;
     quizStateStorageMock = {
-      getQuestionBank: vi.fn(),
+      getQuestionBank: vi.fn().mockResolvedValue({ name: "bank1", guildId: "guild123", questions: bank }),
       deleteQuestionBank: vi.fn(),
       getQuestionBankNames: vi.fn(),
       generateQuestion: vi.fn(),
@@ -60,178 +72,161 @@ describe("QuizManagerBase", () => {
     quizManagerBase = new QuizManagerBaseImpl(restMock, quizStateStorageMock, configStorageMock);
   });
 
+  const start = (options: Partial<Parameters<QuizManagerBaseImpl["startQuiz"]>[0]> = {}) =>
+    quizManagerBase.startQuiz({ guildId: "guild123", channelId: "channel123", bankName: "bank1", ...options });
+
   describe("startQuiz", () => {
     it("should return an error if question bank name is null", async () => {
-      const response = await quizManagerBase.startQuiz(
-        "guild123",
-        "channel123",
-        null as any,
-      );
-      expect(response).toEqual(
-        createEphemeralResponse("There is no valid question bank name"),
-      );
+      const response = await start({ bankName: null as any });
+      expect(response).toEqual(createEphemeralResponse("There is no valid question bank name"));
     });
 
     it("should return an error if question bank name is empty", async () => {
-      const response = await quizManagerBase.startQuiz(
-        "guild123",
-        "channel123",
-        "",
-      );
-      expect(response).toEqual(
-        createEphemeralResponse("There is no valid question bank name"),
-      );
+      const response = await start({ bankName: "" });
+      expect(response).toEqual(createEphemeralResponse("There is no valid question bank name"));
     });
 
     it("should return an error if no questions are found", async () => {
-      quizStateStorageMock.getQuestionBank = vi.fn().mockResolvedValue({ name: "bank123", guildId: "guild123", questions: [] });
-      const response = await quizManagerBase.startQuiz(
-        "guild123",
-        "channel123",
-        "bank123",
-      );
+      quizStateStorageMock.getQuestionBank = vi
+        .fn()
+        .mockResolvedValue({ name: "bank123", guildId: "guild123", questions: [] });
+      const response = await start({ bankName: "bank123" });
       expect(response).toEqual(
-        createEphemeralResponse(
-          "There are no valid questions in the question bank bank123",
-        ),
+        createEphemeralResponse("There are no valid questions in the question bank bank123"),
       );
     });
 
-    it("should call startQuizInternal with valid questions", async () => {
-      const questions: Question[] = [
-        {
-          questionId: "q1",
-          question: "What is 2 + 2?",
-          answers: [
-            { answerId: "a1", answer: "3" },
-            { answerId: "a2", answer: "4" },
-            { answerId: "a3", answer: "5" },
-            { answerId: "a4", answer: "6" },
-          ],
-          correctAnswerId: "a1",
-          questionShowTimeMs: 50,
-        },
-      ];
+    it("should play the whole bank as one round named after it when no rounds are set up", async () => {
+      const spy = vi.spyOn(quizManagerBase, "startQuizInternal");
 
-      quizStateStorageMock.getQuestionBank = vi.fn().mockResolvedValue({ name: "bank1", guildId: "guild123", questions });
+      await start();
 
-      const startQuizInternalSpy = vi.spyOn(
-        quizManagerBase,
-        "startQuizInternal",
+      expect(spy).toHaveBeenCalledWith({
+        guildId: "guild123",
+        channelId: "channel123",
+        rounds: [{ name: "bank1", questions: bank }],
+        advanceMode: defaultQuizConfig.advanceMode,
+        summaryDurationMs: defaultQuizConfig.summaryDurationMs,
+        interQuestionMessages: defaultQuizConfig.interQuestionMessages,
+      });
+    });
+
+    it("should use the bank's configured rounds", async () => {
+      vi.mocked(configStorageMock.getEffectiveConfig).mockResolvedValue({
+        ...defaultQuizConfig,
+        rounds: [
+          { name: "One", questionIds: ["q2"], questionTimeMs: 15000 },
+          { name: "Two", questionIds: ["q3", "q1"] },
+        ],
+      });
+      const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
+
+      await start();
+
+      const quiz = runQuizSpy.mock.calls[0]![0];
+      expect(quiz.rounds.map((r) => r.name)).toEqual(["One", "Two"]);
+      expect(quiz.rounds[0]!.questionTimeMs).toBe(15000);
+      expect(quiz.rounds[1]!.questions.map((q) => q.questionId)).toEqual(["q3", "q1"]);
+    });
+
+    it("should play only the selected questions as one round", async () => {
+      const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
+
+      await start({ questionSelection: "3, 1" });
+
+      const quiz = runQuizSpy.mock.calls[0]![0];
+      expect(quiz.rounds).toHaveLength(1);
+      expect(quiz.rounds[0]!.questions.map((q) => q.questionId)).toEqual(["q3", "q1"]);
+    });
+
+    it("should explain an invalid question selection", async () => {
+      const response = await start({ questionSelection: "9" });
+      expect(response).toEqual(
+        createEphemeralResponse('"9" is outside the bank, which has questions 1 to 3.'),
       );
+    });
 
-      await quizManagerBase.startQuiz("guild123", "channel123", "bank1");
+    it("should ignore a blank question selection", async () => {
+      const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
 
-      expect(startQuizInternalSpy).toHaveBeenCalledWith(
-        questions,
-        "guild123",
-        "channel123",
-        defaultQuizConfig.advanceMode,
-        defaultQuizConfig.summaryDurationMs,
-        defaultQuizConfig.interQuestionMessages,
-      );
+      await start({ questionSelection: "  " });
+
+      expect(runQuizSpy.mock.calls[0]![0].rounds[0]!.questions).toHaveLength(3);
+    });
+
+    it("should explain a round that does not exist", async () => {
+      const response = await start({ round: 2 });
+      expect(response).toEqual(createEphemeralResponse("Round 2 does not exist; this bank has 1."));
+    });
+
+    it("should let the command's mode override the configured mode", async () => {
+      const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
+
+      await start({ advanceMode: "manual" });
+
+      expect(runQuizSpy.mock.calls[0]![0].advanceMode).toBe("manual");
     });
   });
 
   describe("startQuizInternal", () => {
+    const settings = (rounds: { name: string; questions: Question[] }[]) => ({
+      guildId: "guild123",
+      channelId: "channel123",
+      rounds,
+    });
+
     it("should return an error if there are no valid questions", async () => {
-      const response = await quizManagerBase.startQuizInternal(
-        [],
-        "guild123",
-        "channel123",
-      );
-      expect(response).toEqual(
-        createEphemeralResponse("There are no valid questions"),
-      );
+      const response = await quizManagerBase.startQuizInternal(settings([]));
+      expect(response).toEqual(createEphemeralResponse("There are no valid questions"));
     });
 
     it("should return an error if there are invalid questions", async () => {
-      const questions: Question[] = [
-        {
-          questionId: "q1",
-          question: "",
-          answers: [
-            { answerId: "a1", answer: "3" },
-            { answerId: "a2", answer: "4" },
-            { answerId: "a3", answer: "5" },
-            { answerId: "a4", answer: "6" },
-          ],
-          correctAnswerId: "a1",
-          questionShowTimeMs: 50,
-        },
-      ];
-
       const response = await quizManagerBase.startQuizInternal(
-        questions,
-        "guild123",
-        "channel123",
+        settings([{ name: "Bank", questions: [createQuestion("q1", " ")] }]),
       );
-      expect(response).toEqual(
-        createEphemeralResponse("There are invalid questions with IDs: q1"),
-      );
+      expect(response).toEqual(createEphemeralResponse("There are invalid questions with IDs: q1"));
     });
 
-    it("should set currentQuestionId to null when first question has undefined questionId", async () => {
-      const questions: Question[] = [
-        {
-          questionId: undefined as unknown as string,
-          question: "What is 2 + 2?",
-          answers: [
-            { answerId: "a1", answer: "3" },
-            { answerId: "a2", answer: "4" },
-          ],
-          correctAnswerId: "a1",
-          questionShowTimeMs: 50,
-        },
-      ];
-
-      const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
-
-      await quizManagerBase.startQuizInternal(
-        questions,
-        "guild123",
-        "channel123",
-      );
-
-      expect(runQuizSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          currentQuestionId: null,
-        }),
-      );
-    });
-
-    it("should call stopQuiz and runQuiz with valid questions", async () => {
-      const questions: Question[] = [
-        {
-          questionId: "q1",
-          question: "What is 2 + 2?",
-          answers: [
-            { answerId: "a1", answer: "3" },
-            { answerId: "a2", answer: "4" },
-            { answerId: "a3", answer: "5" },
-            { answerId: "a4", answer: "6" },
-          ],
-          correctAnswerId: "a1",
-          questionShowTimeMs: 50,
-        },
-      ];
-
+    it("should stop any quiz in the channel and run a new one with fresh scores", async () => {
       const stopQuizSpy = vi.spyOn(quizManagerBase, "stopQuiz");
       const runQuizSpy = vi.spyOn(quizManagerBase, "runQuiz");
+      const rounds = [{ name: "Bank", questions: [createQuestion("q1")] }];
 
-      await quizManagerBase.startQuizInternal(
-        questions,
-        "guild123",
-        "channel123",
-      );
+      const response = await quizManagerBase.startQuizInternal(settings(rounds));
 
       expect(stopQuizSpy).toHaveBeenCalledWith("guild123", "channel123");
-      expect(runQuizSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          questionBank: questions,
-          guildId: "guild123",
-          channelId: "channel123",
-        }),
+      expect(runQuizSpy).toHaveBeenCalledWith({
+        guildId: "guild123",
+        channelId: "channel123",
+        rounds,
+        roundIndex: 0,
+        currentQuestionId: undefined,
+        roundScores: {},
+        totalScores: {},
+        answeredUsersForQuestion: [],
+        correctUsersForQuestion: [],
+        advanceMode: "auto",
+        summaryDurationMs: 5000,
+        interQuestionMessages: [],
+      });
+      expect(response).toEqual(
+        createEphemeralResponse("Quiz started with 1 round and 1 question in automatic mode."),
+      );
+    });
+
+    it("should describe a manual multi-round quiz", async () => {
+      const response = await quizManagerBase.startQuizInternal({
+        ...settings([
+          { name: "A", questions: [createQuestion("q1"), createQuestion("q2")] },
+          { name: "B", questions: [createQuestion("q3")] },
+        ]),
+        advanceMode: "manual",
+      });
+
+      expect(response).toEqual(
+        createEphemeralResponse(
+          "Quiz started with 2 rounds and 3 questions in manual mode: use /next_question to move on.",
+        ),
       );
     });
   });

@@ -149,32 +149,50 @@ describe("GuildQuizConfigStorage", () => {
   });
 
   describe("upsertConfig", () => {
-    it("should upsert with correct table entity shape", async () => {
+    it("should store lists as JSON columns, since table storage only holds primitives", async () => {
       const config: GuildQuizConfig = {
         guildId: "guild-1",
         scope: "default",
         defaultQuestionShowTimeMs: 10000,
         advanceMode: "auto",
-        interQuestionMessages: [
-          { messageId: "m1", content: "Hello" },
-        ],
+        interQuestionMessages: [{ messageId: "m1", content: "Hello" }],
         summaryDurationMs: 5000,
+        quizMasterRoleId: "role-1",
+        rounds: [{ name: "One", questionIds: ["q1"], questionTimeMs: 15000 }],
       };
 
       await storage.upsertConfig(config);
 
-      expect(tableClientMock.upsertEntity).toHaveBeenCalledWith({
-        partitionKey: "guild-1",
-        rowKey: "default",
+      expect(tableClientMock.upsertEntity).toHaveBeenCalledWith(
+        {
+          partitionKey: "guild-1",
+          rowKey: "default",
+          guildId: "guild-1",
+          scope: "default",
+          defaultQuestionShowTimeMs: 10000,
+          advanceMode: "auto",
+          summaryDurationMs: 5000,
+          quizMasterRoleId: "role-1",
+          interQuestionMessagesJson0: JSON.stringify(config.interQuestionMessages),
+          interQuestionMessagesJsonParts: 1,
+          roundsJson0: JSON.stringify(config.rounds),
+          roundsJsonParts: 1,
+        },
+        "Replace",
+      );
+    });
+
+    it("should read back what it stores", async () => {
+      const config: GuildQuizConfig = {
         guildId: "guild-1",
-        scope: "default",
-        defaultQuestionShowTimeMs: 10000,
-        advanceMode: "auto",
-        interQuestionMessages: [
-          { messageId: "m1", content: "Hello" },
-        ],
-        summaryDurationMs: 5000,
-      });
+        scope: "bank-a",
+        interQuestionMessages: [{ messageId: "m1", content: "Hello" }],
+        rounds: [{ name: "One", questionIds: ["q1", "q2"] }],
+      };
+      await storage.upsertConfig(config);
+      tableClientMock.getEntity.mockResolvedValue(tableClientMock.upsertEntity.mock.calls[0][0]);
+
+      expect(await storage.getConfig("guild-1", "bank-a")).toEqual(config);
     });
   });
 
@@ -270,6 +288,21 @@ describe("GuildQuizConfigStorage", () => {
       // Falls through to guild config
       expect(result.advanceMode).toBe("manual");
       expect(result.summaryDurationMs).toBe(8000);
+    });
+
+    it("should take the quizmaster role from the guild scope and rounds from the bank scope", async () => {
+      tableClientMock.getEntity.mockImplementation((partitionKey: string, rowKey: string) =>
+        Promise.resolve(
+          rowKey === "default"
+            ? { partitionKey, rowKey, quizMasterRoleId: "guild-role", roundsJson0: '[{"name":"x","questionIds":[]}]', roundsJsonParts: 1 }
+            : { partitionKey, rowKey, quizMasterRoleId: "bank-role", roundsJson0: '[{"name":"Bank round","questionIds":["q1"]}]', roundsJsonParts: 1 },
+        ),
+      );
+
+      const result = await storage.getEffectiveConfig("guild-1", "my-bank");
+
+      expect(result.quizMasterRoleId).toBe("guild-role");
+      expect(result.rounds).toEqual([{ name: "Bank round", questionIds: ["q1"] }]);
     });
 
     it("should not fetch bank config when bankName is not provided", async () => {

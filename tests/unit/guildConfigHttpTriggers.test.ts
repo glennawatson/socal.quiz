@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import {
   getGuildConfigHandler,
+  getGuildRolesHandler,
   upsertGuildConfigHandler,
 } from "../../src/functions/guildConfigHttpTriggers.js";
 import { Config } from "../../src/util/config.js";
@@ -9,11 +10,11 @@ import * as authHelper from "../../src/util/authHelper.js";
 import type { GuildQuizConfig } from "../../shared/quizConfig.interfaces.js";
 
 vi.mock("../../src/util/authHelper.js", () => ({
-  validateAuthAndGuildOwnership: vi.fn(),
+  validateAuthAndQuizMasterAccess: vi.fn(),
   isErrorResponse: vi.fn(),
 }));
 
-const validateAuthMock = vi.mocked(authHelper.validateAuthAndGuildOwnership);
+const validateAuthMock = vi.mocked(authHelper.validateAuthAndQuizMasterAccess);
 const isErrorResponseMock = vi.mocked(authHelper.isErrorResponse);
 
 const mockGuildQuizConfigStorage = {
@@ -54,6 +55,8 @@ const createMockContext = (): InvocationContext =>
 describe("guildConfigHttpTriggers", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGuildQuizConfigStorage.getConfig.mockReset().mockResolvedValue(undefined);
+    mockGuildQuizConfigStorage.upsertConfig.mockReset();
     (Config as any).guildQuizConfigStorage = mockGuildQuizConfigStorage;
     (Config as any)["_initialized"] = true;
     (Config as any)["_initializePromise"] = Promise.resolve(new Config());
@@ -245,6 +248,91 @@ describe("guildConfigHttpTriggers", () => {
 
       expect(response.status).toBe(500);
       expect(response.body).toBe(JSON.stringify("Error updating guild config"));
+      expect(context.error).toHaveBeenCalled();
+    });
+
+    it("should stop a quizmaster without manage rights from changing the quizmaster role", async () => {
+      validateAuthMock.mockResolvedValue({ userId: "user-1", guildId: "guild-1", canManageGuild: false });
+      isErrorResponseMock.mockReturnValue(false);
+      mockGuildQuizConfigStorage.getConfig.mockResolvedValue({ guildId: "guild-1", scope: "default", quizMasterRoleId: "old" });
+
+      const body = JSON.stringify({ guildId: "guild-1", scope: "default", quizMasterRoleId: "new" });
+      const response = await upsertGuildConfigHandler(createMockHttpRequest({ method: "PUT", body }), createMockContext());
+
+      expect(response.status).toBe(403);
+      expect(mockGuildQuizConfigStorage.upsertConfig).not.toHaveBeenCalled();
+    });
+
+    it("should let a quizmaster save other settings while keeping the role", async () => {
+      validateAuthMock.mockResolvedValue({ userId: "user-1", guildId: "guild-1", canManageGuild: false });
+      isErrorResponseMock.mockReturnValue(false);
+      mockGuildQuizConfigStorage.getConfig.mockResolvedValue({ guildId: "guild-1", scope: "default", quizMasterRoleId: "old" });
+      mockGuildQuizConfigStorage.upsertConfig.mockResolvedValue(undefined);
+
+      const body = JSON.stringify({ guildId: "guild-1", scope: "default", quizMasterRoleId: "old", summaryDurationMs: 1 });
+      const response = await upsertGuildConfigHandler(createMockHttpRequest({ method: "PUT", body }), createMockContext());
+
+      expect(response.status).toBe(200);
+    });
+
+    it("should let a server manager change the quizmaster role", async () => {
+      validateAuthMock.mockResolvedValue({ userId: "user-1", guildId: "guild-1", canManageGuild: true });
+      isErrorResponseMock.mockReturnValue(false);
+      mockGuildQuizConfigStorage.upsertConfig.mockResolvedValue(undefined);
+
+      const body = JSON.stringify({ guildId: "guild-1", scope: "default", quizMasterRoleId: "new" });
+      const response = await upsertGuildConfigHandler(createMockHttpRequest({ method: "PUT", body }), createMockContext());
+
+      expect(response.status).toBe(200);
+      expect(mockGuildQuizConfigStorage.upsertConfig).toHaveBeenCalledWith(
+        expect.objectContaining({ quizMasterRoleId: "new" }),
+      );
+    });
+  });
+
+  describe("getGuildRolesHandler", () => {
+    it("should return auth error when authentication fails", async () => {
+      validateAuthMock.mockResolvedValue({ status: 401 });
+      isErrorResponseMock.mockReturnValue(true);
+
+      const response = await getGuildRolesHandler(createMockHttpRequest(), createMockContext());
+
+      expect(response.status).toBe(401);
+    });
+
+    it("should list assignable roles highest first, leaving out @everyone and managed roles", async () => {
+      validateAuthMock.mockResolvedValue({ userId: "user-1", guildId: "guild-1", canManageGuild: true });
+      isErrorResponseMock.mockReturnValue(false);
+      (Config as any).rest = {
+        get: vi.fn().mockResolvedValue([
+          { id: "guild-1", name: "@everyone", color: 0, position: 0, managed: false },
+          { id: "bot", name: "Quiz Bot", color: 0, position: 5, managed: true },
+          { id: "low", name: "Players", color: 1, position: 1, managed: false },
+          { id: "high", name: "Quiz Master", color: 2, position: 3, managed: false },
+        ]),
+      };
+
+      const response = await getGuildRolesHandler(createMockHttpRequest(), createMockContext());
+
+      expect(response.status).toBe(200);
+      expect(JSON.parse(response.body as string)).toEqual({
+        canManageGuild: true,
+        roles: [
+          { id: "high", name: "Quiz Master", color: 2 },
+          { id: "low", name: "Players", color: 1 },
+        ],
+      });
+    });
+
+    it("should return 500 when Discord fails", async () => {
+      validateAuthMock.mockResolvedValue({ userId: "user-1", guildId: "guild-1", canManageGuild: true });
+      isErrorResponseMock.mockReturnValue(false);
+      (Config as any).rest = { get: vi.fn().mockRejectedValue(new Error("Discord down")) };
+      const context = createMockContext();
+
+      const response = await getGuildRolesHandler(createMockHttpRequest(), context);
+
+      expect(response.status).toBe(500);
       expect(context.error).toHaveBeenCalled();
     });
   });
