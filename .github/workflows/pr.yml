@@ -67,3 +67,16 @@ jobs:
           VITE_DISCORD_REDIRECT_URI: http://localhost:5173/auth/callback
           VITE_API_BASE_URL: ''
         run: npm run build
+
+  # The branch ruleset requires only this check. It waits for every other job and fails when any of them failed or
+  # was cancelled, so skipped jobs count as passing and a new job needs no ruleset change.
+  ci-result:
+    name: ci-result
+    if: always()
+    needs: [build-and-test]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Fail when a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
