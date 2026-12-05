@@ -23,6 +23,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # SonarCloud reads the full history to attribute new code.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Node.js
@@ -66,6 +68,12 @@ jobs:
           VITE_DISCORD_REDIRECT_URI: http://localhost:5173/auth/callback
           VITE_API_BASE_URL: ''
         run: npm run build
+
+      # Runs after the tests so it reads their coverage; sonar-project.properties holds the settings.
+      - name: SonarCloud scan
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   # The branch ruleset requires only this check. It waits for every other job and fails when any of them failed or
   # was cancelled, so skipped jobs count as passing and a new job needs no ruleset change.
