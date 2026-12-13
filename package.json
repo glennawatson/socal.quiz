@@ -31,7 +31,7 @@
     "temporal-polyfill": "^1.0.8"
   },
   "devDependencies": {
-    "@types/node": "24.19.4",
+    "@types/node": "24.19.5",
     "@vitest/coverage-v8": "5.1.2",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
