@@ -81,6 +81,7 @@ describe("interactionHelpers", () => {
       const components: APIModalSubmissionComponent[] = [
         {
           type: ComponentType.ActionRow,
+          id: 2,
           components: [
             {
               type: ComponentType.TextInput,
@@ -99,6 +100,7 @@ describe("interactionHelpers", () => {
       const components: APIModalSubmissionComponent[] = [
         {
           type: ComponentType.ActionRow,
+          id: 2,
           components: [
             {
               type: ComponentType.TextInput,
@@ -123,6 +125,7 @@ describe("interactionHelpers", () => {
       const components: APIModalSubmissionComponent[] = [
         {
           type: ComponentType.ActionRow,
+          id: 2,
           components: [
             {
               type: ComponentType.TextInput,
@@ -141,6 +144,7 @@ describe("interactionHelpers", () => {
       const components: APIModalSubmissionComponent[] = [
         {
           type: ComponentType.ActionRow,
+          id: 2,
           components: [
             {
               type: ComponentType.TextInput,
@@ -159,6 +163,7 @@ describe("interactionHelpers", () => {
       const components: APIModalSubmissionComponent[] = [
         {
           type: ComponentType.ActionRow,
+          id: 2,
           components: [
             {
               type: ComponentType.TextInput,

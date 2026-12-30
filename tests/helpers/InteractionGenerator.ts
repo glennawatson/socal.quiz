@@ -39,6 +39,7 @@ class InteractionGenerator {
         components: [
           {
             type: ComponentType.ActionRow,
+            id: 6,
             components: [
               {
                 type: ComponentType.TextInput as const,
@@ -50,6 +51,7 @@ class InteractionGenerator {
           },
           {
             type: ComponentType.ActionRow,
+            id: 7,
             components: [
               {
                 type: ComponentType.TextInput as const,
@@ -61,6 +63,7 @@ class InteractionGenerator {
           },
           {
             type: ComponentType.ActionRow,
+            id: 8,
             components: [
               {
                 type: ComponentType.TextInput as const,
@@ -72,6 +75,7 @@ class InteractionGenerator {
           },
           {
             type: ComponentType.ActionRow,
+            id: 9,
             components: [
               {
                 type: ComponentType.TextInput as const,
@@ -83,6 +87,7 @@ class InteractionGenerator {
           },
           {
             type: ComponentType.ActionRow,
+            id: 10,
             components: [
               {
                 type: ComponentType.TextInput as const,
