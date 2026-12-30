@@ -42,6 +42,7 @@ class InteractionGenerator {
             components: [
               {
                 type: ComponentType.TextInput as const,
+                id: 1,
                 custom_id: "bankname",
                 value: bankName,
               },
@@ -52,6 +53,7 @@ class InteractionGenerator {
             components: [
               {
                 type: ComponentType.TextInput as const,
+                id: 2,
                 custom_id: "questionText",
                 value: question,
               },
@@ -62,6 +64,7 @@ class InteractionGenerator {
             components: [
               {
                 type: ComponentType.TextInput as const,
+                id: 3,
                 custom_id: "answers",
                 value: answersInput.join(", "),
               },
@@ -72,6 +75,7 @@ class InteractionGenerator {
             components: [
               {
                 type: ComponentType.TextInput as const,
+                id: 4,
                 custom_id: "correctAnswerIndex",
                 value: correctAnswerIndex?.toString() ?? "",
               },
@@ -82,6 +86,7 @@ class InteractionGenerator {
             components: [
               {
                 type: ComponentType.TextInput as const,
+                id: 5,
                 custom_id: "imageUrl",
                 value: imageUrl ?? "",
               },
