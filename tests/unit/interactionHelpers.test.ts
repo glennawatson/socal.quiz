@@ -84,6 +84,7 @@ describe("interactionHelpers", () => {
           components: [
             {
               type: ComponentType.TextInput,
+              id: 1,
               custom_id: "test_id",
               value: "test_value",
             },
@@ -101,6 +102,7 @@ describe("interactionHelpers", () => {
           components: [
             {
               type: ComponentType.TextInput,
+              id: 1,
               custom_id: "other_id",
               value: "other_value",
             },
@@ -124,6 +126,7 @@ describe("interactionHelpers", () => {
           components: [
             {
               type: ComponentType.TextInput,
+              id: 1,
               custom_id: "timeout",
               value: "42",
             },
@@ -141,6 +144,7 @@ describe("interactionHelpers", () => {
           components: [
             {
               type: ComponentType.TextInput,
+              id: 1,
               custom_id: "other",
               value: "10",
             },
@@ -158,6 +162,7 @@ describe("interactionHelpers", () => {
           components: [
             {
               type: ComponentType.TextInput,
+              id: 1,
               custom_id: "timeout",
               value: "",
             },
